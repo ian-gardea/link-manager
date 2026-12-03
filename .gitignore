@@ -1,14 +1,70 @@
-# Compiled class file
+# Compiled class files
+.classpath
 *.class
 
-# Log file
-*.log
+# Maven compiled build output
+target/
+
+# Other Maven files
+pom.xml.tag
+pom.xml.releaseBackup
+pom.xml.versionsBackup
+pom.xml.next
+release.properties
+dependency-reduced-pom.xml
+buildNumber.properties
+mvn/timing.properties
+mvn/wrapper/maven-wrapper.jar
+
+# Eclipse IDE
+metadata/
+classpath
+project
+settings/
+factorypath
+apt_generated/
+sts4-cache/
+
+# IntelliJ IDEA
+idea/
+*.iml
+*.ipr
+*.iws
+out/
+
+# NetBeans
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+# Visual Studio Code
+vscode/
+.vscode/
 
 # BlueJ files
 *.ctxt
 
 # Mobile Tools for Java (J2ME)
 .mtj.tmp/
+
+# OS-specific files
+DS_Store
+Thumbs.db
+ehthumbs.db
+*.stackdump
+$RECYCLE.BIN/
+Desktop.ini
+
+# General temporary files
+*.tmp
+*.bak
+*.swp
+*~.nib
+
+# Log files
+*.log
 
 # Package Files #
 *.jar
