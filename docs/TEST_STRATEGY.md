@@ -1,0 +1,25 @@
+# Link Manager 2.0 Test Strategy
+
+Use the [functional requirements](FUNCTIONAL_REQUIREMENTS.md) for expected behavior, the [release gates](NON_FUNCTIONAL_REQUIREMENTS.md) for pass criteria, and the [technical design](TECHNICAL_DESIGN.md) for fault boundaries and test interfaces.
+
+## First prototype
+
+On Windows 11 x64 with Java 8u101 (`1.8.0_101-b13`), build a two-process console harness against synthetic session files on local storage. Probe JNA in `platform.windows` with a read/write `CreateFileW` handle and share mode zero. Hold that actual file handle through write, truncate, flush and readback. From a second process, test pre-existing content handles, competing reads and writes, mapped access, rename and replacement, including through aliases. Verify that access resumes after release or process termination.
+
+Extend the harness in `storage.session` to stage exact prior bytes in a program-local ledger before mutation. Probe SQLite JDBC behind the internal `storage.ledger` contract. Inject denial before mutation, short writes, failures during flush and rollback, and termination immediately before and after durable commit. Verify byte equality, identity, restart outcome and recovery eligibility. Repeat from a second portable origin with the original ledger unavailable, including a complete uncommitted XML image. Record which states that origin can actually detect. Keep native and ledger types inside their adapters so either candidate can be replaced independently.
+
+## Verification coverage
+
+| Layer | Cases and evidence |
+| --- | --- |
+| Model and application | Mirror the proposed Java packages. Use immutable snapshots, fake ports and a controllable clock for ordering, section edits, undo after Save, pending edits, transition failures and stale callbacks. Verify that startup errors show the path and reason, lock failure suppresses recovery, Cancel aborts, and only a successfully opened replacement changes settings. |
+| XML and 1.0 conversion | Round-trip all four target types, Unicode, duplicate names, empty sections and quoted arguments. Reject incomplete, unsupported and structurally invalid XML and external entity resolution. Check blank and populated 1.0 conversion, separator boundaries, retained tabs, ordered CUSTOM_VAR reporting and exact preservation of original bytes. Use the private 1.0 source and samples only as local references. Use synthetic or sanitized fixtures in the repository and controlled targets for launch tests. |
+| Windows storage and recovery | Exercise each confirmed-write boundary with process kills and simulated sudden power loss, including separate program and session volumes. Verify exact prior bytes before reopening an affected uncommitted file, and verify durable committed bytes and replay of settings and retirement effects after commit. Exercise the startup error flow when reconciliation is blocked. Test Save As cancellation and denial, and verify successful recovery retires the exact backup at its origin while independent backups remain eligible. |
+| Capture and responsiveness | Use 20 tabs, 100 sections and 5,000 links. During continuous editing and concurrent Save and launch, record edit, sampling and durable publication times. Require a complete usable capture covering each still-pending revision within 10 seconds. Verify capture leaves saved bytes and the startup path intact. Run five trials per NFR-05 action and record every timing. |
+| Swing and launch | Check menus, focus, shortcuts, drag-and-drop, Undo, offline Help, and notifications across logging levels. Use controlled PATH, WEB, APP and CMD entries to verify visible-order dispatch, continuation after failures, and per-link activity guards. WEB goes to the default browser, which controls tab or window placement. Multiple CMD entries share one visible console and pause once after the last command. |
+
+## Release qualification
+
+Test the actual portable ZIP as a standard user on clean systems without a separately installed Java runtime. Verify first run, Save, restart, legacy conversion and representative launches. Extract to a path with spaces and Unicode, inventory persistent files, and move the closed program directory to check local defaults and settings. Repeat ownership and durability tests on representative local, removable, synced and network storage, including a second SMB client. Record revision, package checksum, exact runtime and dependency builds, OS and architecture, storage, fixture revision, timings and evidence by gate.
+
+Windows 11 is the initial environment. Windows 7 SP1, 8, 8.1 and 10 remain targets pending qualification. Prioritize x64 and assess x86 feasibility, recording native x86 results separately from WoW64. The public runtime and exact JNA and SQLite JDBC versions remain subject to qualification.
