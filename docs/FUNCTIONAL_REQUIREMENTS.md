@@ -58,11 +58,12 @@
 
 ### Adding, renaming, and moving items
 
-- Make **Add Link**, **Add Tab**, **Rename Link**, **Rename Tab**, **Edit Link Target**, and **Move to Tab** available through the main **Edit** menu and relevant right-click menus when they apply.
+- Make **Add Link**, **Add Tab**, **Rename Link**, **Rename Section**, **Rename Tab**, **Edit Link Target**, and **Move to Tab** available through the main **Edit** menu and relevant right-click menus when they apply.
 - In each tab, show only the link name in each link row. If link rows use checkboxes for selection, users must be able to toggle them. Right-click a link and choose **Edit Link Target** to open a dialog prefilled with its current target. Users can apply the edit or cancel and keep the current target.
 - In both menus, show **Edit Link Target** only for a single link and **Move to Tab** only for a link selection with an available destination tab. Hide both actions for section selections and when no link is selected.
 - On a link, offer **Add Link**, **Rename Link**, and the applicable target editing and move actions. On a section header, offer **Add Link** to insert a link at the start of the clicked section in manual order. Display the new link according to the active sort. On empty space in the link list, offer **Add Link** for the current tab. On a tab, offer **Add Tab** and **Rename Tab**. Right-click menus use the clicked item and applicable selection.
 - **Add Link** and **Add Section** insert immediately after the focused entry in the current tab, or append to the tab when no entry has focus. A new link stays in the resulting section and is displayed according to the active sort. **Add Tab** inserts immediately after the focused tab, or appends when no tab has focus.
+- Show **Rename Section** when right-clicking a section header or opening **Edit** with a section header selected. Rename one section at a time, using the clicked header in the context menu or the active selected header in **Edit**.
 - Dragging an existing link into another section moves it to the destination section and retains the tab's active sort. Dragging a link to a new position within the same section switches the sort to **Custom** and uses the resulting visible order as the new manual order.
 - Every link belongs to a section. When a link is added or moved into a tab with no sections, create a default section and place the link in it.
 - **Move to Tab** lets the user choose another tab and a section within it. Choosing a section appends the link to that section before applying the destination tab's active sort. Choosing the tab name directly appends the link to the last section, creating the default section if needed.
