@@ -9,7 +9,7 @@
 - If a complete recovery copy is available after an interruption, ask the user whether to recover it. If the user accepts, open a Windows Save As dialog to choose the destination and file name. Confirm before replacing an existing file and honor session locks. Open the recovered session and remember its path only after the save succeeds. If the user cancels the dialog or the save fails, keep the recovery copy available and return to the recovery prompt. If the user declines recovery, discard the recovery copy, load the last configured session from its remembered path, and use the startup error flow if it cannot load.
 - Validate the configured session on every startup, including when the user has replaced the local file manually. A valid 1.0 session follows the legacy conversion flow.
 - If the configured session cannot load, report its path and the reason. Offer **Open Existing File** or **Cancel**. Open applies the usual exclusive-access, validation and legacy conversion rules to the selected file. Remember its path only after it opens successfully. A canceled picker or failed selection returns to the error choices with settings intact. **Cancel** in the error flow aborts startup. Preserve the affected file.
-- On first launch with no session configured, use the local default and create it with one empty tab if missing.
+- If the effective setting is `startup=default` and `session.xml` is missing from the program directory, offer **Create New Session**, **Import Existing Session**, or **Cancel**. Create saves and opens a session with one empty tab at the local default path and keeps `startup=default`. Import opens the standard Windows file picker to browse for a session. Apply the usual exclusive access, validation, and legacy conversion checks. Remember the absolute path of the session actually opened in `link-manager.ini` only after it opens successfully. If the picker is canceled or the chosen file fails to open, return to the choices with settings intact. A failed creation also returns to the choices with settings intact. Cancel from the startup prompt aborts startup.
 
 ### Exclusive session access
 
@@ -59,6 +59,7 @@
 ### Adding, renaming, and moving items
 
 - Make **Add Link**, **Add Tab**, **Rename Link**, **Rename Tab**, **Edit Link Target**, and **Move to Tab** available through the main **Edit** menu and relevant right-click menus when they apply.
+- In each tab, show only the link name in each link row. If link rows use checkboxes for selection, users must be able to toggle them. Right-click a link and choose **Edit Link Target** to open a dialog prefilled with its current target. Users can apply the edit or cancel and keep the current target.
 - In both menus, show **Edit Link Target** only for a single link and **Move to Tab** only for a link selection with an available destination tab. Hide both actions for section selections and when no link is selected.
 - On a link, offer **Add Link**, **Rename Link**, and the applicable target editing and move actions. On empty space in the link list, offer **Add Link** for the current tab. On a tab, offer **Add Tab** and **Rename Tab**. Right-click menus use the clicked item and applicable selection.
 - **Add Link** and **Add Section** insert immediately after the focused entry in the current tab, or append to the tab when no entry has focus. A new link stays in the resulting section and is displayed according to the active sort. **Add Tab** inserts immediately after the focused tab, or appends when no tab has focus.
@@ -115,7 +116,7 @@ Display each shortcut next to its menu action. Link-list shortcuts apply when th
 
 ## Settings, notifications, and logging
 
-- Use a 2.0-specific INI file for program settings. Legacy INI migration is outside the scope.
+- Use the version-independent filename `link-manager.ini` for program settings. Legacy INI migration is outside the scope.
 - Bundle an INI file with default settings. Let users edit those settings through the application UI and save their changes to the INI file.
 - In the notification pane, show current operations and brief results regardless of the configured log level. Examples include “Running Link 1” and “Session file saved successfully.” Keep this history in memory for the current run.
 - Write detailed diagnostics to the log file when a log level is configured. Only write messages permitted by that level.
