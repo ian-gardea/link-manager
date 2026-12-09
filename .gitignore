@@ -20,7 +20,7 @@ mvn/wrapper/maven-wrapper.jar
 metadata/
 classpath
 project
-settings/
+/settings/
 factorypath
 apt_generated/
 sts4-cache/
