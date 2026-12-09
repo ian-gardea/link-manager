@@ -5,32 +5,31 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.List;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
-import linkmanager.storage.session.DefaultSession;
+import linkmanager.application.session.SessionStartup;
+import linkmanager.model.Tab;
+import linkmanager.storage.session.SessionReader;
 import linkmanager.ui.swing.MainWindow;
 
-/** Starts the desktop application after preparing its program-local session file. */
+/** Resolves the configured startup session before starting the Swing shell. */
 public class LinkManagerApp {
     /**
-     * Prepares the default session on the startup thread, then opens the window on the
-     * Swing event dispatch thread. A startup failure is reported in a dialog.
+     * Creates a missing session and reads it off the event dispatch thread.
+     * Reports startup errors on the event dispatch thread.
      *
      * @param args command-line arguments, currently unused
      */
     public static void main(String[] args) {
-        Path session = null;
         try {
-            session = programDirectory().resolve("session.xml");
-            DefaultSession.initialize(session);
+            Path session = SessionStartup.prepare(programDirectory());
+            List<Tab> tabs = SessionReader.read(session);
+            SwingUtilities.invokeLater(() -> new MainWindow(session, tabs).setVisible(true));
         } catch (IOException | URISyntaxException | RuntimeException failure) {
-            String location = session == null ? "the program directory" : session.toString();
             SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(null,
-                    "Could not initialize the default session at " + location + ".\n" + failure.getMessage(),
-                    "Link Manager", JOptionPane.ERROR_MESSAGE));
-            return;
+                    failure.getMessage(), "Link Manager startup", JOptionPane.ERROR_MESSAGE));
         }
-        SwingUtilities.invokeLater(() -> new MainWindow().setVisible(true));
     }
 
     /**

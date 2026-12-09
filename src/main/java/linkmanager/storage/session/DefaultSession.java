@@ -8,7 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.UUID;
 
-/** Creates the first-run session in the program directory. */
+/** Creates a default session at a selected path. */
 public final class DefaultSession {
     private DefaultSession() {
     }
