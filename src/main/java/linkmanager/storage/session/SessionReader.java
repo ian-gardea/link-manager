@@ -31,6 +31,15 @@ public final class SessionReader {
      */
     public static List<Tab> read(Path session) throws IOException {
         try (InputStream input = Files.newInputStream(session)) {
+            return read(input);
+        } catch (IOException failure) {
+            throw new IOException("Could not load session " + session + "\n" + failure.getMessage(), failure);
+        }
+    }
+
+    /** Applies the same secure parser settings to loaded and edited sessions. */
+    static List<Tab> read(InputStream input) throws IOException {
+        try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
             factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
@@ -43,26 +52,30 @@ public final class SessionReader {
                 throw new IOException("Expected a version 2 session.");
             }
 
-            List<Tab> tabs = new ArrayList<>();
-            for (Element tab : children(root, "tab")) {
-                List<Section> sections = new ArrayList<>();
-                for (Element section : children(tab, "section")) {
-                    List<Link> links = new ArrayList<>();
-                    for (Element link : children(section, "link")) {
-                        links.add(readLink(link));
-                    }
-                    sections.add(new Section(section.getAttribute("id"), section.getAttribute("name"), links));
-                }
-                tabs.add(new Tab(tab.getAttribute("id"), tab.getAttribute("name"),
-                        Boolean.parseBoolean(tab.getAttribute("automaticName")), tab.getAttribute("sort"), sections));
-            }
-            if (tabs.isEmpty()) {
-                throw new IOException("Expected at least one tab.");
-            }
-            return Collections.unmodifiableList(tabs);
-        } catch (IOException | ParserConfigurationException | SAXException | IllegalArgumentException failure) {
-            throw new IOException("Could not load session " + session + "\n" + failure.getMessage(), failure);
+            return tabs(root);
+        } catch (ParserConfigurationException | SAXException | IllegalArgumentException failure) {
+            throw new IOException(failure.getMessage(), failure);
         }
+    }
+
+    private static List<Tab> tabs(Element root) throws IOException {
+        List<Tab> tabs = new ArrayList<>();
+        for (Element tab : children(root, "tab")) {
+            List<Section> sections = new ArrayList<>();
+            for (Element section : children(tab, "section")) {
+                List<Link> links = new ArrayList<>();
+                for (Element link : children(section, "link")) {
+                    links.add(readLink(link));
+                }
+                sections.add(new Section(section.getAttribute("id"), section.getAttribute("name"), links));
+            }
+            tabs.add(new Tab(tab.getAttribute("id"), tab.getAttribute("name"),
+                    Boolean.parseBoolean(tab.getAttribute("automaticName")), tab.getAttribute("sort"), sections));
+        }
+        if (tabs.isEmpty()) {
+            throw new IOException("Expected at least one tab.");
+        }
+        return Collections.unmodifiableList(tabs);
     }
 
     /** Returns direct children with the requested name in document order. */

@@ -2,75 +2,71 @@ package linkmanager.ui.swing;
 
 import java.awt.Dimension;
 import java.awt.event.MouseEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.concurrent.ExecutionException;
 import java.util.List;
-import javax.swing.DefaultListModel;
+import javax.swing.border.TitledBorder;
+import javax.swing.DropMode;
 import javax.swing.JFrame;
 import javax.swing.JList;
 import javax.swing.JMenu;
 import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.JTextArea;
 import javax.swing.KeyStroke;
-import javax.swing.border.TitledBorder;
-import linkmanager.model.Link;
-import linkmanager.model.Section;
+import javax.swing.SwingWorker;
 import linkmanager.model.Tab;
+import linkmanager.application.session.SessionEditor;
 
 /** Displays the session, its menu commands, and the read-only notification pane. */
 public final class MainWindow extends JFrame {
     private final JTextArea notifications;
+    private final SessionEditor editor;
+    private final JMenu edit = new JMenu("Edit");
+    private final JTabbedPane tabs = new JTabbedPane();
+    private final List<JList<SessionRow>> linkLists = new ArrayList<>();
+    private List<Tab> displayed;
+    private boolean saving;
 
     /**
      * Builds and centers the initial window with the loaded session tabs.
      * Call on the Swing event dispatch thread. The caller controls when the window is shown.
      *
      * @param session the resolved startup session path shown in the notification pane
-     * @param sessionTabs the ordered tabs and their contents loaded from the session
+     * @param editor the active editing session
      */
-    public MainWindow(Path session, List<Tab> sessionTabs) {
+    public MainWindow(Path session, SessionEditor editor) {
         super("Link Manager");
-        setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        this.editor = editor;
+        setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent event) {
+                exit();
+            }
+        });
 
         notifications = new JTextArea("Startup session: " + session, 5, 40);
-        JTabbedPane tabs = new JTabbedPane();
-        List<JList<SessionRow>> linkLists = new ArrayList<>();
         tabs.putClientProperty("html.disable", Boolean.TRUE);
-        LinkCellRenderer renderer = new LinkCellRenderer();
-        for (Tab tab : sessionTabs) {
-            DefaultListModel<SessionRow> rows = new DefaultListModel<>();
-            for (Section section : tab.sections) {
-                rows.addElement(new SessionRow(section, null));
-                for (Link link : section.links) {
-                    rows.addElement(new SessionRow(section, link));
-                }
-            }
-            JList<SessionRow> links = new JList<>(rows);
-            linkLists.add(links);
-            JScrollPane linkPane = new JScrollPane(links);
-            links.setCellRenderer(renderer);
-            links.getAccessibleContext().setAccessibleName("Links");
-            links.addMouseListener(new PopupListener(event -> {
-                if (tabs.getSelectedComponent() == linkPane) {
-                    createListMenu(event, links, tab, tabs.getTabCount() > 1)
-                            .show(links, event.getX(), event.getY());
-                }
-            }));
-            tabs.addTab(tab.name, linkPane);
-        }
+        rebuildTabs();
+        setJMenuBar(createMenuBar());
+        tabs.addChangeListener(event -> refreshEditMenu());
+        editor.onChange(this::refreshSession);
         tabs.addMouseListener(new PopupListener(event -> {
             int index = tabs.indexAtLocation(event.getX(), event.getY());
             if (index >= 0) {
-                createTabMenu(sessionTabs.get(index)).show(tabs, event.getX(), event.getY());
+                createTabMenu(editor.tabs().get(index)).show(tabs, event.getX(), event.getY());
             }
         }));
-        setJMenuBar(createMenuBar(tabs, sessionTabs, linkLists));
 
         notifications.setEditable(false);
         notifications.getAccessibleContext().setAccessibleName("Notifications");
@@ -85,31 +81,153 @@ public final class MainWindow extends JFrame {
         setLocationRelativeTo(null);
     }
 
-    private JMenuBar createMenuBar(JTabbedPane tabs, List<Tab> sessionTabs, List<JList<SessionRow>> linkLists) {
+    /** Rebuilds controls when a command changes the number of tabs. */
+    private void rebuildTabs() {
+        int selected = tabs.getSelectedIndex();
+        tabs.removeAll();
+        linkLists.clear();
+        displayed = editor.tabs();
+        LinkCellRenderer renderer = new LinkCellRenderer();
+        for (Tab tab : editor.tabs()) {
+            int index = linkLists.size();
+            JList<SessionRow> links = new JList<>(SessionRow.rows(tab));
+            links.setTransferHandler(new LinkDragHandler(links, editor, index));
+            links.setDropMode(DropMode.INSERT);
+            links.setDragEnabled(true);
+            links.addListSelectionListener(event -> {
+                if (!event.getValueIsAdjusting()) {
+                    refreshEditMenu();
+                }
+            });
+            linkLists.add(links);
+            JScrollPane linkPane = new JScrollPane(links);
+            links.setCellRenderer(renderer);
+            links.getAccessibleContext().setAccessibleName("Links");
+            links.addMouseListener(new PopupListener(event -> {
+                if (tabs.getSelectedComponent() == linkPane) {
+                    createListMenu(event, links, editor.tabs().get(index), tabs.getTabCount() > 1)
+                            .show(links, event.getX(), event.getY());
+                }
+            }));
+            tabs.addTab(tab.name, linkPane);
+        }
+        tabs.setSelectedIndex(Math.max(0, Math.min(selected, tabs.getTabCount() - 1)));
+        refreshEditMenu();
+    }
+
+    private void refreshEditMenu() {
+        int index = tabs.getSelectedIndex();
+        if (index >= 0 && index < editor.tabs().size()) {
+            populateEditMenu(edit, editor.tabs().get(index), linkLists.get(index), tabs.getTabCount() > 1);
+        }
+    }
+
+    /** Updates only changed tab projections, keeping the active drag source alive. */
+    private void refreshSession() {
+        if (tabs.getTabCount() != editor.tabs().size()) {
+            rebuildTabs();
+        } else {
+            for (int i = 0; i < linkLists.size(); i++) {
+                Tab tab = editor.tabs().get(i);
+                if (displayed.get(i) != tab) {
+                    tabs.setTitleAt(i, tab.name);
+                    linkLists.get(i).setModel(SessionRow.rows(tab));
+                }
+            }
+            displayed = editor.tabs();
+        }
+        refreshEditMenu();
+        notifications.append(editor.hasPendingChanges() ? "\nSession changed. Press Ctrl+S to save."
+                : "\nSaved session restored.");
+    }
+
+    private JMenuItem action(String label, String shortcut, Runnable command) {
+        JMenuItem item = new JMenuItem(label);
+        item.setAccelerator(KeyStroke.getKeyStroke(shortcut));
+        item.addActionListener(event -> command.run());
+        return item;
+    }
+
+    /** Restores an earlier immutable tab snapshot without writing to disk. */
+    private void undo(boolean all) {
+        if (!editor.canUndo() || saving) {
+            return;
+        }
+        if (all && JOptionPane.showConfirmDialog(this, "Restore the session from when the session opened?",
+                "Undo All", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
+            return;
+        }
+        if (all) {
+            editor.undoAll();
+        } else {
+            editor.undo();
+        }
+    }
+
+    private void exit() {
+        if (saving) {
+            return;
+        }
+        if (!editor.hasPendingChanges()) {
+            dispose();
+        } else {
+            save(true);
+        }
+    }
+
+    /** Confirms on the event thread, then saves a stable snapshot on a worker. */
+    private void save(boolean closing) {
+        if (saving || !editor.hasPendingChanges()) {
+            return;
+        }
+        String[] choices = closing ? new String[]{"Save", "Discard", "Cancel"} : new String[]{"Save", "Cancel"};
+        int choice = JOptionPane.showOptionDialog(this, "Save changes to the session file?",
+                "Link Manager", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[0]);
+        if (closing && choice == 1) {
+            dispose();
+        }
+        if (choice != 0) {
+            return;
+        }
+
+        saving = true;
+        setEnabled(false);
+        new SwingWorker<Void, Void>() {
+            @Override
+            protected Void doInBackground() throws Exception {
+                editor.save();
+                return null;
+            }
+
+            @Override
+            protected void done() {
+                saving = false;
+                setEnabled(true);
+                try {
+                    get();
+                    notifications.append("\nSession saved.");
+                    if (closing) {
+                        dispose();
+                    }
+                } catch (ExecutionException failure) {
+                    JOptionPane.showMessageDialog(MainWindow.this, failure.getCause().getMessage(),
+                            "Session not saved", JOptionPane.ERROR_MESSAGE);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    notifications.append("\nCould not confirm save.");
+                }
+            }
+        }.execute();
+    }
+
+    private JMenuBar createMenuBar() {
         JMenu file = new JMenu("File");
         file.add(menuItem("Open", "ctrl O", null, null, Collections.emptyList()));
         file.add(menuItem("New", "ctrl N", null, null, Collections.emptyList()));
         file.addSeparator();
-        file.add(menuItem("Save", "ctrl S", null, null, Collections.emptyList()));
+        file.add(action("Save", "ctrl S", () -> save(false)));
         file.addSeparator();
-        file.add(menuItem("Exit", "alt F4", null, null, Collections.emptyList()));
-
-        JMenu edit = new JMenu("Edit");
-        Runnable refreshEdit = () -> {
-            int index = tabs.getSelectedIndex();
-            Tab tab = index >= 0 ? sessionTabs.get(index) : null;
-            JList<SessionRow> links = index >= 0 ? linkLists.get(index) : null;
-            populateEditMenu(edit, tab, links, tabs.getTabCount() > 1);
-        };
-        tabs.addChangeListener(event -> refreshEdit.run());
-        for (JList<SessionRow> links : linkLists) {
-            links.addListSelectionListener(event -> {
-                if (!event.getValueIsAdjusting()) {
-                    refreshEdit.run();
-                }
-            });
-        }
-        refreshEdit.run();
+        file.add(action("Exit", "alt F4", this::exit));
 
         JMenu help = new JMenu("Help");
         help.add(menuItem("About", null, null, null, Collections.emptyList()));
@@ -125,8 +243,8 @@ public final class MainWindow extends JFrame {
     /** Rebuilds Edit using the active tab and its selection, regardless of pane focus. */
     private void populateEditMenu(JMenu edit, Tab tab, JList<SessionRow> links, boolean hasOtherTab) {
         edit.removeAll();
-        edit.add(menuItem("Undo", "ctrl Z", tab, null, Collections.emptyList()));
-        edit.add(menuItem("Undo All", "ctrl R", tab, null, Collections.emptyList()));
+        edit.add(action("Undo", "ctrl Z", () -> undo(false)));
+        edit.add(action("Undo All", "ctrl R", () -> undo(true)));
         edit.addSeparator();
         if (links == null) {
             edit.add(menuItem("Add Tab", null, tab, null, Collections.emptyList()));

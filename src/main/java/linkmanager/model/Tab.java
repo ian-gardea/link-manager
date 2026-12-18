@@ -3,6 +3,7 @@ package linkmanager.model;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /** An immutable session tab with its saved sections in file order. */
 public final class Tab {
@@ -24,5 +25,27 @@ public final class Tab {
         this.automaticName = automaticName;
         this.sort = sort;
         this.sections = Collections.unmodifiableList(new ArrayList<>(sections));
+    }
+
+    /** Compares all persisted fields so reverting an edit clears pending changes. */
+    @Override
+    public boolean equals(Object value) {
+        if (this == value) {
+            return true;
+        }
+        if (!(value instanceof Tab)) {
+            return false;
+        }
+        Tab other = (Tab) value;
+        return Objects.equals(id, other.id)
+                && Objects.equals(name, other.name)
+                && automaticName == other.automaticName
+                && Objects.equals(sort, other.sort)
+                && Objects.equals(sections, other.sections);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(id, name, automaticName, sort, sections);
     }
 }

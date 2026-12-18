@@ -5,12 +5,11 @@ import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
-import java.util.List;
 import javax.swing.JOptionPane;
 import javax.swing.SwingUtilities;
+import linkmanager.application.session.SessionEditor;
 import linkmanager.application.session.SessionStartup;
-import linkmanager.model.Tab;
-import linkmanager.storage.session.SessionReader;
+import linkmanager.storage.session.SessionStore;
 import linkmanager.ui.swing.MainWindow;
 
 /** Resolves the configured startup session before starting the Swing shell. */
@@ -24,8 +23,8 @@ public class LinkManagerApp {
     public static void main(String[] args) {
         try {
             Path session = SessionStartup.prepare(programDirectory());
-            List<Tab> tabs = SessionReader.read(session);
-            SwingUtilities.invokeLater(() -> new MainWindow(session, tabs).setVisible(true));
+            SessionStore store = new SessionStore(session);
+            SwingUtilities.invokeLater(() -> new MainWindow(session, new SessionEditor(store)).setVisible(true));
         } catch (IOException | URISyntaxException | RuntimeException failure) {
             SwingUtilities.invokeLater(() -> JOptionPane.showMessageDialog(null,
                     failure.getMessage(), "Link Manager startup", JOptionPane.ERROR_MESSAGE));

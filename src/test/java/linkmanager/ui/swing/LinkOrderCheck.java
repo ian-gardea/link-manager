@@ -1,0 +1,138 @@
+package linkmanager.ui.swing;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import linkmanager.application.session.SessionEditor;
+import linkmanager.model.Section;
+import java.util.Collections;
+import java.util.Arrays;
+import java.util.List;
+import javax.swing.JList;
+import javax.swing.SwingUtilities;
+import linkmanager.model.Link;
+import linkmanager.model.Tab;
+import linkmanager.storage.session.SessionStore;
+import linkmanager.storage.session.SessionReader;
+
+/** Standalone regression check. Run with java -ea using the main and test classes. */
+public final class LinkOrderCheck {
+    public static void main(String[] args) throws Exception {
+        Path file = Files.createTempFile("order", ".xml");
+        try {
+            String xml = "<session version='2'><tab sort='NAME'><section name='First'>"
+                    + "<link id='c' name='C' targetType='WEB'><target>a&amp;b</target></link>"
+                    + "<link id='b' name='B' targetType='APP'><target><executable>app</executable>"
+                    + "<arg/><arg>two words</arg><workingDirectory>dir</workingDirectory></target></link>"
+                    + "<link id='a' name='A' targetType='PATH'><target>path</target></link>"
+                    + "</section><section name='Empty'/></tab><tab name='Other'/></session>";
+            byte[] original = xml.getBytes(StandardCharsets.UTF_8);
+            Files.write(file, original);
+            SessionStore store = new SessionStore(file);
+            SessionEditor editor = new SessionEditor(store);
+            SwingUtilities.invokeAndWait(() -> {
+                JList<SessionRow> list = new JList<>(SessionRow.rows(editor.tabs().get(0)));
+                LinkDragHandler handler = new LinkDragHandler(list, editor, 0);
+                editor.onChange(() -> {
+                    if (SwingUtilities.isEventDispatchThread()) {
+                        list.setModel(SessionRow.rows(editor.tabs().get(0)));
+                    }
+                });
+                list.setSelectedIndex(1);
+                assert list.getSelectedValue().link.id.equals("a");
+                assert !handler.move(list.getSelectedValuesList(), 2);
+                assert handler.move(list.getSelectedValuesList(), 4);
+                assert editor.tabs().get(0).sort.equals("CUSTOM");
+                assert list.getSelectedIndex() == 3;
+                assert list.getSelectedValue().link.id.equals("a");
+            });
+            assert Arrays.equals(original, Files.readAllBytes(file));
+            editor.save();
+            Tab ordered = SessionReader.read(file).get(0);
+            assert ordered.sort.equals("CUSTOM");
+            assert ordered.sections.get(0).links.get(0).id.equals("b");
+            assert ordered.sections.get(0).links.get(1).id.equals("c");
+            assert ordered.sections.get(0).links.get(2).id.equals("a");
+            SwingUtilities.invokeAndWait(() -> {
+                JList<SessionRow> list = new JList<>(SessionRow.rows(editor.tabs().get(0)));
+                LinkDragHandler handler = new LinkDragHandler(list, editor, 0);
+                list.setSelectedIndices(new int[]{1, 3});
+                assert handler.move(list.getSelectedValuesList(), 5);
+            });
+            editor.save();
+            List<Tab> reopened = SessionReader.read(file);
+            assert reopened.get(1).name.equals("Other");
+            assert reopened.get(0).sections.get(0).links.get(0).target.equals("a&b");
+            List<Link> moved = reopened.get(0).sections.get(1).links;
+            assert moved.size() == 2 && moved.get(1).id.equals("a");
+            assert moved.get(0).arguments.equals(Arrays.asList("", "two words"));
+            assert moved.get(0).workingDirectory.equals("dir");
+            assert !editor.hasPendingChanges();
+            editor.undoAll();
+            assert editor.hasPendingChanges();
+            editor.save();
+            assert SessionReader.read(file).get(0).sections.get(1).links.isEmpty();
+            checkEdits(editor, file);
+            byte[] baseline = Files.readAllBytes(file);
+            editor.renameTab(0, "Pending");
+            Files.write(file, original);
+            try {
+                editor.save();
+                throw new AssertionError("Overwrote external changes");
+            } catch (IOException expected) {
+                assert editor.hasPendingChanges();
+                assert Arrays.equals(original, Files.readAllBytes(file));
+            }
+            Files.write(file, baseline);
+            editor.save();
+            assert !editor.hasPendingChanges();
+            assert SessionReader.read(file).get(0).name.equals("Pending");
+        } finally {
+            Files.deleteIfExists(file);
+        }
+    }
+
+    /** Exercises mixed revisions and verifies that undo crosses the last successful save. */
+    private static void checkEdits(SessionEditor editor, Path file) throws IOException {
+        int[] changes = {0};
+        editor.onChange(() -> changes[0]++);
+        Section first = editor.tabs().get(0).sections.get(0);
+        Link link = first.links.get(0);
+        editor.renameLink(0, first, link, link.name);
+        assert changes[0] == 0 && !editor.canUndo();
+        editor.renameLink(0, first, link, "Renamed & edited");
+        assert changes[0] == 1 && editor.hasPendingChanges();
+        Section renamed = editor.tabs().get(0).sections.get(0);
+        editor.renameLink(0, renamed, renamed.links.get(0), link.name);
+        assert !editor.hasPendingChanges();
+        editor.undo();
+        assert editor.hasPendingChanges();
+        editor.updateLinkTarget(0, renamed, renamed.links.get(0), "APP", "new.exe",
+                Arrays.asList("", "a & b", "  spaced  "), "new directory");
+        Section empty = editor.tabs().get(0).sections.get(1);
+        Link added = new Link("new", "New", "CMD", " echo <x>\r\n ", Collections.emptyList(), null);
+        editor.addLink(0, empty, 0, added);
+        editor.deleteLinks(0, Arrays.asList(first.links.get(1), first.links.get(2)));
+        editor.renameTab(0, "Edited");
+        editor.save();
+        assert !editor.hasPendingChanges();
+        assert SessionReader.read(file).equals(editor.tabs());
+        Tab tab = editor.tabs().get(0);
+        assert tab.sections.get(0).links.size() == 1;
+        assert tab.sections.get(0).links.get(0).name.equals("Renamed & edited");
+        assert tab.sections.get(0).links.get(0).target.equals("new.exe");
+        assert tab.sections.get(1).links.get(0).equals(added);
+        editor.undo();
+        assert editor.hasPendingChanges();
+        editor.renameTab(0, "Edited");
+        assert !editor.hasPendingChanges();
+        editor.edit(tabs -> tabs.remove(1));
+        editor.save();
+        assert SessionReader.read(file).size() == 1;
+        editor.undoAll();
+        assert !editor.canUndo() && editor.hasPendingChanges();
+        editor.save();
+        assert SessionReader.read(file).size() == 2;
+    }
+}

@@ -3,6 +3,7 @@ package linkmanager.model;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /** An immutable saved link with its identity and target fields. */
 public final class Link {
@@ -28,5 +29,28 @@ public final class Link {
         this.target = target;
         this.arguments = Collections.unmodifiableList(new ArrayList<>(arguments));
         this.workingDirectory = workingDirectory;
+    }
+
+    /** Compares all persisted fields so reverting an edit clears pending changes. */
+    @Override
+    public boolean equals(Object value) {
+        if (this == value) {
+            return true;
+        }
+        if (!(value instanceof Link)) {
+            return false;
+        }
+        Link other = (Link) value;
+        return Objects.equals(id, other.id)
+                && Objects.equals(name, other.name)
+                && Objects.equals(targetType, other.targetType)
+                && Objects.equals(target, other.target)
+                && Objects.equals(arguments, other.arguments)
+                && Objects.equals(workingDirectory, other.workingDirectory);
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(id, name, targetType, target, arguments, workingDirectory);
     }
 }
