@@ -113,6 +113,11 @@ public final class SessionManager implements AutoCloseable {
         return editor;
     }
 
+    /** Retrieve a committed-save maintenance warning after the worker has completed. */
+    public String saveWarning() {
+        return active.warning();
+    }
+
     /** Returns the selected display path. */
     public Path path() {
         return path;

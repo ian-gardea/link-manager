@@ -18,6 +18,7 @@ import java.util.UUID;
  * Never hold a database transaction across session I/O or interaction with Swing.
  */
 public final class SaveLedger {
+    /** Only COMMITTED and ABORTED allow reclamation after target verification. */
     public enum State { INTENT, PREPARED, RESTORING, COMMITTED, ABORTED }
 
     /** Immutable transaction description. Image arrays belong exclusively to storage. */
@@ -77,7 +78,9 @@ public final class SaveLedger {
     private <T> T execute(Work<T> work) throws IOException {
         try {
             Class.forName("org.sqlite.JDBC");
-            try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + database);
+            java.util.Properties options = new java.util.Properties();
+            options.setProperty("transaction_mode", "IMMEDIATE");
+            try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + database, options);
                     Statement statement = db.createStatement()) {
                 statement.execute("PRAGMA busy_timeout=2000");
                 statement.execute("PRAGMA synchronous=EXTRA");
@@ -89,12 +92,17 @@ public final class SaveLedger {
                 try {
                     String version = scalar(statement, "PRAGMA user_version");
                     if ("0".equals(version)) {
+                        if (!"0".equals(scalar(statement, "SELECT count(*) FROM sqlite_master"))) {
+                            throw new IOException("Unrecognized database at " + database);
+                        }
                         statement.execute("CREATE TABLE saves (id TEXT PRIMARY KEY, identity TEXT UNIQUE,"
                                 + " path TEXT UNIQUE COLLATE NOCASE, generation TEXT, revision INTEGER,"
                                 + " state TEXT, prior BLOB, proposed BLOB NOT NULL, priorHash BLOB,"
                                 + " proposedHash BLOB NOT NULL, metadataHash BLOB NOT NULL)");
                         statement.execute("CREATE TABLE interrupted (id TEXT PRIMARY KEY, identity TEXT,"
                                 + " path TEXT, generation TEXT, revision INTEGER, snapshot BLOB, digest BLOB)");
+                        statement.execute("CREATE TABLE commits (generation TEXT PRIMARY KEY, revision INTEGER,"
+                                + " id TEXT UNIQUE, identity TEXT, digest BLOB)");
                         statement.execute("PRAGMA user_version=1");
                     } else if (!"1".equals(version)) {
                         throw new IOException("Unsupported transaction ledger version " + version);
@@ -136,7 +144,9 @@ public final class SaveLedger {
         }
         return execute(db -> {
             try (PreparedStatement query = db.prepareStatement(
-                    "SELECT * FROM saves WHERE identity=? OR path=?")) {
+                    "SELECT s.*, c.id AS decision, c.digest AS committedDigest FROM saves s "
+                            + "LEFT JOIN commits c ON c.generation=s.generation AND c.revision=s.revision "
+                            + "WHERE s.identity=? OR s.path=?")) {
                 query.setString(1, identity);
                 query.setString(2, path);
                 try (ResultSet rows = query.executeQuery()) {
@@ -152,7 +162,12 @@ public final class SaveLedger {
                     } catch (IllegalArgumentException | NullPointerException corrupt) {
                         throw new IOException("Invalid transaction state in " + database, corrupt);
                     }
-                    if (entry.after == null || !Arrays.equals(hash(entry.before), rows.getBytes("priorHash"))
+                    String decision = rows.getString("decision");
+                    boolean committed = entry.state == State.COMMITTED;
+                    if (committed != (decision != null)
+                            || (committed && (!decision.equals(entry.id)
+                            || !Arrays.equals(hash(entry.after), rows.getBytes("committedDigest"))))
+                            || entry.after == null || !Arrays.equals(hash(entry.before), rows.getBytes("priorHash"))
                             || !Arrays.equals(hash(entry.after), rows.getBytes("proposedHash"))
                             || !Arrays.equals(metadata(entry), rows.getBytes("metadataHash")) || rows.next()) {
                         throw new IOException("Damaged or conflicting transaction in " + database);
@@ -189,6 +204,15 @@ public final class SaveLedger {
 
     /** Compare and advance one decision. Publish a restart candidate atomically with rollback. */
     public Entry transition(Entry old, String identity, State state, boolean capture) throws IOException {
+        boolean allowed = (old.state == State.INTENT && state == State.PREPARED)
+                || (old.state == State.PREPARED && state == State.COMMITTED)
+                || (old.state == State.PREPARED && !old.creation() && state == State.RESTORING)
+                || (old.state == State.PREPARED && old.creation() && state == State.ABORTED)
+                || (old.state == State.RESTORING && state == State.ABORTED);
+        if (!allowed || identity == null || (old.identity != null && !identity.equals(old.identity))
+                || (capture && (state != State.ABORTED || old.creation()))) {
+            throw new IOException("Invalid decision for transaction " + old.id);
+        }
         Entry next = new Entry(old.id, identity, old.path, old.generation, old.revision,
                 state, old.before, old.after);
         return execute(db -> {
@@ -201,7 +225,26 @@ public final class SaveLedger {
                 update.setBytes(5, metadata(old));
                 requireOne(update);
             }
-            if (capture) {
+            if (state == State.COMMITTED) {
+                // Keep the latest decision per owner even after checkpointing the large XML images.
+                try (PreparedStatement watermark = db.prepareStatement(
+                        "INSERT INTO commits VALUES(?,?,?,?,?) ON CONFLICT(generation) DO UPDATE SET "
+                                + "revision=excluded.revision,id=excluded.id,identity=excluded.identity,"
+                                + "digest=excluded.digest WHERE excluded.revision>commits.revision")) {
+                    watermark.setString(1, old.generation);
+                    watermark.setLong(2, old.revision);
+                    watermark.setString(3, old.id);
+                    watermark.setString(4, identity);
+                    watermark.setBytes(5, hash(old.after));
+                    requireOne(watermark);
+                }
+                try (PreparedStatement retire = db.prepareStatement(
+                        "DELETE FROM interrupted WHERE generation=? AND revision<=?")) {
+                    retire.setString(1, old.generation);
+                    retire.setLong(2, old.revision);
+                    retire.executeUpdate();
+                }
+            } else if (capture) {
                 try (PreparedStatement insert = db.prepareStatement(
                         "INSERT INTO interrupted SELECT id,identity,path,generation,revision,proposed,"
                                 + "proposedHash FROM saves WHERE id=?")) {
@@ -239,7 +282,8 @@ public final class SaveLedger {
         String fields = String.join("\0", entry.id, entry.identity, entry.path, entry.generation,
                 Long.toString(entry.revision), entry.state.name(),
                 Integer.toString(entry.before == null ? -1 : entry.before.length),
-                Integer.toString(entry.after.length));
+                Integer.toString(entry.after.length), Arrays.toString(hash(entry.before)),
+                Arrays.toString(hash(entry.after)));
         return hash(fields.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 

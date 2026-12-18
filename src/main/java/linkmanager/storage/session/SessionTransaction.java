@@ -23,6 +23,12 @@ final class SessionTransaction {
     private SessionFileLock file;
     private Path guard;
     private String pending;
+    private String warning;
+
+    /** A checkpoint may need retry even though the user's save committed. */
+    String warning() {
+        return warning;
+    }
 
     SessionTransaction(Path program, Path path, WriteProbe probe) {
         this.program = program;
@@ -37,17 +43,18 @@ final class SessionTransaction {
         Entry previous = local ? ledger.find(null) : null;
         Entry intent = null;
         if (blank != null) {
-            if (previous != null) {
+            if (previous != null && previous.state != State.INTENT) {
                 throw problem("Outstanding default creation or save. Preserve the transaction ledger.");
             }
-            intent = ledger.begin(null, null, blank);
+            // Retry an interrupted intent only with CREATE_NEW, never by adopting an existing file.
+            intent = previous == null ? ledger.begin(null, null, blank) : previous;
             probe.at("intent");
         }
         try {
             file = new SessionFileLock(path, blank != null,
                     blank != null || (previous != null && previous.creation()));
         } catch (FileAlreadyExistsException appeared) {
-            if (intent != null) {
+            if (intent != null && previous == null) {
                 ledger.forget(intent);
             }
             throw appeared;
@@ -84,6 +91,7 @@ final class SessionTransaction {
     /** Caller validated the proposed document. Confirm the prior baseline immediately before staging. */
     void save(byte[] prior, byte[] next) throws IOException {
         reconcile(false);
+        warning = null;
         if (!Arrays.equals(prior, file.read())) {
             throw problem("Session changed. Close and reopen before editing.");
         }
@@ -130,7 +138,8 @@ final class SessionTransaction {
             probe.at("committed");
             reconcile(false);
         } catch (IOException deferred) {
-            // Leave the durable decision for the next operation or startup.
+            warning = "Save committed. Preserve the transaction ledger for cleanup on reopen. "
+                    + deferred.getMessage();
         }
     }
 
@@ -166,13 +175,16 @@ final class SessionTransaction {
             }
         } else if (entry.creation()) {
             undoCreation(entry, actual);
-            throw problem("Interrupted default creation was removed. Restart to create a fresh default.");
+            if (startup) {
+                throw problem("Interrupted default creation was removed. Restart to create a fresh default.");
+            }
+            return;
         } else if (entry.state == State.ABORTED) {
             if (!Arrays.equals(actual, entry.before)) {
                 throw problem("Restored session changed before checkpoint.");
             }
         } else {
-            if (!RollbackJournal.consistent(actual, entry.before, entry.after)) {
+            if (!matchesWrite(actual, entry)) {
                 throw problem("Unexpected session changes. Preserve the file and ledger for repair.");
             }
             if (entry.state == State.PREPARED) {
@@ -192,10 +204,27 @@ final class SessionTransaction {
         pending = null;
     }
 
+    /** A complete document must exactly match a known image. Partial writes carry a NUL. */
+    private static boolean matchesWrite(byte[] actual, Entry entry) {
+        if (Arrays.equals(actual, entry.before) || Arrays.equals(actual, entry.after)) {
+            return true;
+        }
+        if (actual.length == 0 || actual[0] != 0) {
+            return false;
+        }
+        byte[] body = actual.clone();
+        body[0] = entry.before[0];
+        return RollbackJournal.consistent(body, entry.before, entry.after);
+    }
+
     /** Only a recorded new object with an exact proposed prefix is eligible for by-handle removal. */
     private void undoCreation(Entry entry, byte[] actual) throws IOException {
+        byte[] expected = Arrays.copyOf(entry.after, actual.length);
+        if (actual.length != 0 && actual[0] == 0) {
+            expected[0] = 0;
+        }
         if (!path.equals(program.resolve("session.xml")) || actual.length > entry.after.length
-                || !Arrays.equals(actual, Arrays.copyOf(entry.after, actual.length))) {
+                || !Arrays.equals(actual, expected)) {
             throw problem("Cannot prove ownership of incomplete creation. Preserve the file for review.");
         }
         if (entry.state != State.ABORTED) {

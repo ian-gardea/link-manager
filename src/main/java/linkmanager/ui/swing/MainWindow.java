@@ -228,6 +228,10 @@ public final class MainWindow extends JFrame {
                 try {
                     get();
                     notifications.append("\nSession saved.");
+                    if (manager.saveWarning() != null) {
+                        JOptionPane.showMessageDialog(MainWindow.this, manager.saveWarning(),
+                                "Session saved", JOptionPane.WARNING_MESSAGE);
+                    }
                     if (closing) {
                         release();
                     }

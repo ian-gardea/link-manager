@@ -47,6 +47,9 @@ public final class SessionStore implements AutoCloseable {
     }
 
     private List<Tab> decode(byte[] bytes) throws IOException {
+        if (bytes.length == 0 || bytes[0] == 0) {
+            throw new IOException(path + ": empty or incomplete session. Restore the original ledger or open a verified copy.");
+        }
         try {
             return SessionReader.read(new ByteArrayInputStream(bytes));
         } catch (IOException failure) {
@@ -72,6 +75,11 @@ public final class SessionStore implements AutoCloseable {
     /** Returns the immutable opening snapshot, independent of later saves. */
     public List<Tab> initialTabs() {
         return initial;
+    }
+
+    /** Read after the save worker completes to show any deferred checkpoint warning. */
+    public String warning() {
+        return transaction.warning();
     }
 
     /** Reads a fresh copy through the owned handle for integrity checks. */

@@ -251,6 +251,51 @@ public final class TransactionCheck {
         }
     }
 
+    /** A delayed checkpoint cannot reverse the decision or lose edits made after confirmation. */
+    private static void checkpoint(Path root) throws Exception {
+        Path path = Files.write(root.resolve("custom.xml"), DefaultSession.contents());
+        try (SessionStore store = new SessionStore(root, path, false, point -> {
+            if (point.equals("committed")) {
+                throw new IOException("Checkpoint unavailable");
+            }
+        })) {
+            SessionEditor editor = edit(store);
+            editor.save();
+            assert !editor.hasPendingChanges() && store.warning() != null;
+            editor.renameTab(0, "Second");
+            editor.save();
+        }
+        try (SessionStore store = new SessionStore(root, path, false)) {
+            assert store.initialTabs().get(0).name.equals("Second");
+        }
+        try (Connection db = connect(root); Statement sql = db.createStatement();
+                ResultSet rows = sql.executeQuery("SELECT revision,digest FROM commits")) {
+            assert rows.next() && rows.getInt(1) == 2;
+            assert Arrays.equals(rows.getBytes(2), java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(Files.readAllBytes(path)));
+            assert !rows.next();
+        }
+    }
+
+    /** Two owners share ledger publication but never wait on a target under the metadata gate. */
+    private static void concurrent(Path root) throws Exception {
+        Path a = Files.write(root.resolve("a.xml"), DefaultSession.contents());
+        Path b = Files.write(root.resolve("b.xml"), DefaultSession.contents());
+        try (SessionStore first = new SessionStore(root, a, false);
+                SessionStore second = new SessionStore(root, b, false)) {
+            SessionEditor one = edit(first);
+            SessionEditor two = edit(second);
+            java.util.concurrent.FutureTask<Void> task = new java.util.concurrent.FutureTask<>(() -> {
+                one.save();
+                return null;
+            });
+            new Thread(task, "first-save").start();
+            two.save();
+            task.get(10, TimeUnit.SECONDS);
+            assert !one.hasPendingChanges() && !two.hasPendingChanges();
+        }
+    }
+
     private static void isolated(String label, Trial trial) throws Exception {
         Path root = Files.createTempDirectory("save check ");
         try {
@@ -290,6 +335,8 @@ public final class TransactionCheck {
             isolated("create " + point, root -> creation(root, point));
         }
         isolated("failed restoration", TransactionCheck::blocked);
+        isolated("deferred checkpoint", TransactionCheck::checkpoint);
+        isolated("concurrent saves", TransactionCheck::concurrent);
         isolated("committed target lost", TransactionCheck::lostCommit);
         isolated("identity replacement", TransactionCheck::replacement);
         isolated("independent storage", TransactionCheck::divergent);

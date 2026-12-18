@@ -189,15 +189,34 @@ public final class SessionFileLock implements AutoCloseable {
         if (length <= 0 || length > data.length) {
             throw new IOException("Invalid write length");
         }
-        check(api.WriteFile(handle, data, length, count, null), "Write");
+        // Make the XML unreadable to a second portable origin before changing its body.
+        writeFirstByte((byte) 0);
+        check(api.FlushFileBuffers(handle), "Flush incomplete XML marker");
+        probe.at("marked");
+        byte[] incomplete = data.clone();
+        incomplete[0] = 0;
+        check(api.SetFilePointerEx(handle, 0, null, 0), "Seek");
+        check(api.WriteFile(handle, incomplete, length, count, null), "Write");
         probe.at("written");
         if (count.getValue() != data.length) {
             throw new IOException(path + ": incomplete write.");
         }
         check(api.SetEndOfFile(handle), "Truncate");
+        probe.at("body-flush");
+        flushAndVerify(incomplete);
+        writeFirstByte(data[0]);
         probe.at("flush");
         flushAndVerify(data);
         probe.at("verified");
+    }
+
+    private void writeFirstByte(byte value) throws IOException {
+        check(api.SetFilePointerEx(handle, 0, null, 0), "Seek to XML prefix");
+        IntByReference count = new IntByReference();
+        check(api.WriteFile(handle, new byte[]{value}, 1, count, null), "Write XML prefix");
+        if (count.getValue() != 1) {
+            throw new IOException(path + ": incomplete XML prefix write.");
+        }
     }
 
     /** Synchronize and compare even when restoration finds the prior bytes already present. */
