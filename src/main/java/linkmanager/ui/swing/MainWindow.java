@@ -59,6 +59,8 @@ public final class MainWindow extends JFrame {
         });
 
         notifications = new JTextArea("Startup session: " + session, 5, 40);
+        manager.onNotification(message -> javax.swing.SwingUtilities.invokeLater(
+                () -> notifications.append("\n" + message)));
         tabs.putClientProperty("html.disable", Boolean.TRUE);
         rebuildTabs();
         setJMenuBar(createMenuBar());
@@ -211,7 +213,7 @@ public final class MainWindow extends JFrame {
             return;
         }
 
-        List<Tab> confirmed = editor.tabs();
+        SessionEditor.Revision confirmed = editor.revision();
         saving = true;
         setEnabled(!closing);
         new SwingWorker<Void, Void>() {

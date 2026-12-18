@@ -20,9 +20,9 @@ import linkmanager.model.Link;
 import linkmanager.model.Section;
 import linkmanager.model.Tab;
 import linkmanager.storage.ledger.RecoveryLedger;
-import linkmanager.storage.ledger.SaveLedger;
 import linkmanager.storage.recovery.RecoveryOwner;
 import linkmanager.storage.recovery.RecoveryStore;
+import linkmanager.storage.settings.StartupSettings;
 
 /** Windows integration trials. All sources, settings, owners and ledgers are disposable fixtures. */
 public final class RecoveryCheck {
@@ -59,7 +59,7 @@ public final class RecoveryCheck {
         return SessionReader.read(new ByteArrayInputStream(image.xml));
     }
 
-    /** Popup cancellation and rejected switches must have no durable side effects. */
+    /** Rejected switches must have no durable side effects. */
     private static void lifecycle(Path program, Path source) throws Exception {
         byte[] original = Files.readAllBytes(source);
         Path ini = program.resolve("link-manager.ini");
@@ -160,13 +160,16 @@ public final class RecoveryCheck {
         return DriverManager.getConnection("jdbc:sqlite:" + program.resolve("link-manager-transactions.db"));
     }
 
-    /** Terminate after a complete publication while a second capture is blocked inside SQLite. */
+    /** Terminate with an uncommitted deletion of the last complete capture. */
     private static void child(Path program, Path source) throws Exception {
         SessionManager manager = new SessionManager(program);
         manager.open(source);
         SessionEditor editor = manager.editor();
         editor.renameTab(0, "Orphan");
         await(program, editor.revision(), System.nanoTime());
+        System.out.println("ready");
+        System.out.flush();
+        System.in.read();
         try (Connection db = connection(program); Statement sql = db.createStatement()) {
             sql.execute("BEGIN IMMEDIATE");
             sql.execute("DELETE FROM captures");
@@ -174,22 +177,75 @@ public final class RecoveryCheck {
         }
     }
 
-    private static void orphan(Path program, Path source) throws Exception {
+    private static void orphan(Path program, Path source, Path other) throws Exception {
         Process child = new ProcessBuilder(Paths.get(System.getProperty("java.home"), "bin", "java.exe").toString(),
                 "-ea", "-cp", System.getProperty("java.class.path"), RecoveryCheck.class.getName(),
-                program.toString(), source.toString()).inheritIO().start();
-        try {
+                program.toString(), source.toString()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        try (SessionManager live = new SessionManager(program);
+                java.io.BufferedReader output = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(child.getInputStream()))) {
+            live.open(other);
+            live.editor().renameTab(0, "Live");
+            RecoveryLedger.Image own = await(program, live.editor().revision(), System.nanoTime());
+            long deadline = System.nanoTime() + LIMIT;
+            boolean ready = false;
+            while (!ready && System.nanoTime() < deadline) {
+                if (output.ready()) {
+                    ready = "ready".equals(output.readLine());
+                } else {
+                    Thread.sleep(50);
+                }
+            }
+            assert ready && new RecoveryLedger(program).candidates().size() == 2;
+            assert RecoveryOwner.claimNext(program) == null;
+            child.getOutputStream().close();
             assert child.waitFor(20, TimeUnit.SECONDS) && child.exitValue() == 73;
+            try (RecoveryOwner.Claim claim = RecoveryOwner.claimNext(program)) {
+                assert claim != null && decode(claim.image).get(0).name.equals("Orphan");
+                assert RecoveryOwner.claimNext(program) == null;
+            }
+            try (RecoveryOwner.Claim claim = RecoveryOwner.claimNext(program)) {
+                assert claim != null;
+                new RecoveryLedger(program).discard(claim.image.generation);
+            }
+            assert latest(program, own.generation).id.equals(own.id);
         } finally {
             child.destroyForcibly();
         }
-        try (RecoveryOwner.Claim claim = RecoveryOwner.claimNext(program)) {
-            assert claim != null && decode(claim.image).get(0).name.equals("Orphan");
-            assert RecoveryOwner.claimNext(program) == null;
-        }
-        try (RecoveryOwner.Claim claim = RecoveryOwner.claimNext(program)) {
-            assert claim != null;
-            new RecoveryLedger(program).discard(claim.image.generation);
+    }
+
+    /** Test failed discard and a committed switch with temporarily unavailable INI. */
+    private static void switchDecision(Path program, Path source, Path other) throws Exception {
+        RecoveryLedger ledger = new RecoveryLedger(program);
+        try (SessionManager manager = new SessionManager(program)) {
+            manager.open(source);
+            manager.editor().renameTab(0, "Pending");
+            RecoveryLedger.Image prior = await(program, manager.editor().revision(), System.nanoTime());
+            try (Connection db = connection(program); Statement sql = db.createStatement()) {
+                sql.execute("CREATE TRIGGER deny_switch BEFORE DELETE ON captures BEGIN"
+                        + " SELECT RAISE(ABORT,'test discard failure'); END");
+                try {
+                    manager.open(other);
+                    throw new AssertionError("Switch succeeded despite failed retirement");
+                } catch (IOException expected) {
+                    assert manager.path().equals(source) && manager.editor().hasPendingChanges();
+                    assert latest(program, prior.generation).id.equals(prior.id);
+                    assert StartupSettings.read(program).equals(source);
+                }
+                sql.execute("DROP TRIGGER deny_switch");
+            }
+            AtomicReference<String> warning = new AtomicReference<>();
+            manager.onNotification(warning::set);
+            try (linkmanager.platform.windows.SessionFileLock denied =
+                    new linkmanager.platform.windows.SessionFileLock(program.resolve("link-manager.ini"), false)) {
+                manager.open(other);
+                assert warning.get() != null;
+                assert ledger.pendingPath().equals(other);
+                assert StartupSettings.read(program).equals(other);
+                assert ledger.candidates().isEmpty();
+            }
+            ledger.materialize(null, selected -> StartupSettings.remember(program, selected));
+            assert ledger.pendingPath() == null && StartupSettings.read(program).equals(other);
         }
     }
 
@@ -209,6 +265,76 @@ public final class RecoveryCheck {
             tabs.add(new Tab("tab" + t, "Tab " + t, false, "CUSTOM", sections));
         }
         return SessionWriter.encode(tabs);
+    }
+
+    /** Simulate loss of control at the decision boundary with a newer capture already staged. */
+    private static final class Interruption extends Error {
+        private static final long serialVersionUID = 1L;
+    }
+
+    private static void decision(Path program, Path source, boolean commit, boolean undo, boolean newer)
+            throws Exception {
+        byte[] original = DefaultSession.contents();
+        Files.write(source, original);
+        RecoveryStore recovery = new RecoveryStore(program);
+        RecoveryLedger ledger = new RecoveryLedger(program);
+        AtomicReference<SessionEditor> current = new AtomicReference<>();
+        try (RecoveryOwner owner = new RecoveryOwner(program)) {
+            try (SessionStore store = new SessionStore(program, source, false, point -> {
+                SessionEditor editor = current.get();
+                if (point.equals("prepared") && newer) {
+                    if (undo) {
+                        editor.undo();
+                    } else {
+                        editor.renameTab(0, "Newer than Save");
+                    }
+                    SessionEditor.Revision sample = editor.revision();
+                    recovery.publish(sample.generation, sample.number, recovery.stage(sample.tabs));
+                }
+                if (point.equals(commit ? "committed" : "before-commit")) {
+                    throw new Interruption();
+                }
+            })) {
+                SessionEditor editor = new SessionEditor(store.initialTabs(), store::save);
+                current.set(editor);
+                recovery.register(owner.id(), editor.revision().generation, source, store.identity(),
+                        original, editor.tabs());
+                editor.renameTab(0, "Confirmed");
+                editor.save();
+                throw new AssertionError("Missed decision boundary");
+            } catch (Interruption expected) {
+                assert ledger.candidates().isEmpty();
+            }
+            try (SessionStore reopened = new SessionStore(program, source, false)) {
+                assert reopened.initialTabs().get(0).name.equals(commit ? "Confirmed" : "Default");
+            }
+            SessionEditor.Revision sample = current.get().revision();
+            RecoveryLedger.Image image = latest(program, sample.generation);
+            boolean pending = newer ? !undo || commit : !commit;
+            assert (image != null) == pending;
+            if (pending) {
+                assert image.revision == sample.number && decode(image).equals(sample.tabs);
+            }
+            ledger.discard(sample.generation);
+        }
+    }
+
+    /** A v1 database retains its old interrupted-save handoff when the schema upgrades. */
+    private static void migration(Path program) throws Exception {
+        try (Connection db = connection(program); Statement sql = db.createStatement()) {
+            sql.execute("DROP TABLE captures");
+            sql.execute("DROP TABLE generations");
+            sql.execute("DROP TABLE origin");
+            sql.execute("DROP TABLE discarded");
+            sql.execute("DROP TABLE startup_patch");
+            sql.execute("INSERT INTO interrupted(id) VALUES('legacy')");
+            sql.execute("PRAGMA user_version=1");
+        }
+        assert new RecoveryLedger(program).candidates().isEmpty();
+        try (Connection db = connection(program); Statement sql = db.createStatement();
+                java.sql.ResultSet rows = sql.executeQuery("SELECT id FROM interrupted WHERE id='legacy'")) {
+            assert rows.next();
+        }
     }
 
     /** Continuous editing cannot postpone the first deadline. Another instance saves concurrently. */
@@ -261,7 +387,14 @@ public final class RecoveryCheck {
             saveRace(program, source);
             retry(program, source);
             continuous(program, source, other);
-            orphan(program, source);
+            migration(program);
+            for (boolean commit : new boolean[]{false, true}) {
+                decision(program, source, commit, false, false);
+                decision(program, source, commit, false, true);
+                decision(program, source, commit, true, true);
+            }
+            switchDecision(program, source, other);
+            orphan(program, source, other);
             System.out.println("Recovery checks passed");
         } finally {
             for (Path directory : new Path[]{program, root}) {

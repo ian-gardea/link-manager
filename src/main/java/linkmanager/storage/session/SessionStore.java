@@ -88,13 +88,18 @@ public final class SessionStore implements AutoCloseable {
     }
 
     /** Validate and journal before mutation. Never advance the baseline on failure. */
-    public synchronized void save(List<Tab> tabs) throws IOException {
+    public synchronized void save(List<Tab> tabs, String generation, long revision) throws IOException {
         byte[] next = SessionWriter.encode(tabs);
         if (!tabs.equals(decode(next))) {
             throw new IOException("The session could not be saved without changing its contents.");
         }
-        transaction.save(saved, next);
+        transaction.save(saved, next, generation, revision);
         saved = next;
+    }
+
+    /** File identity used to bind the recovery envelope without another content open. */
+    public String identity() {
+        return file.identity();
     }
 
     /** Release after the final save or when abandoning a candidate. */

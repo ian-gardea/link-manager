@@ -15,6 +15,12 @@ import java.util.Arrays;
 
 /** One synchronous, non-inheritable Windows disk handle. Confine to serialized storage operations. */
 public final class SessionFileLock implements AutoCloseable {
+    /** A live owner is the only circumstance in which recovery may silently skip a lease. */
+    public static final class SharingViolation extends IOException {
+        private SharingViolation(String message) {
+            super(message);
+        }
+    }
     private interface Kernel extends StdCallLibrary {
         Pointer CreateFileW(WString path, int access, int share, Pointer security, int disposition,
                 int flags, Pointer template);
@@ -251,7 +257,8 @@ public final class SessionFileLock implements AutoCloseable {
     private IOException error(String action, int code) {
         String reason = code == SHARING_VIOLATION ? "Close other programs using the session."
                 : code == 5 ? "Access denied. Check permissions." : "Check the path and storage availability.";
-        return new IOException(path + "\n" + action + " failed (Windows " + code + "). " + reason);
+        String message = path + "\n" + action + " failed (Windows " + code + "). " + reason;
+        return code == SHARING_VIOLATION ? new SharingViolation(message) : new IOException(message);
     }
 
     /** Releases Windows sharing restrictions. Safe to call again after success. */

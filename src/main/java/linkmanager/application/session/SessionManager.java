@@ -6,7 +6,6 @@ import java.util.function.Consumer;
 import linkmanager.storage.recovery.RecoveryOwner;
 import linkmanager.storage.recovery.RecoveryStore;
 import linkmanager.storage.session.SessionStore;
-import linkmanager.storage.settings.StartupSettings;
 
 /** Coordinates owned sessions on a serialized worker. Resolve pending-edit prompts before switching. */
 public final class SessionManager implements AutoCloseable {
@@ -76,17 +75,16 @@ public final class SessionManager implements AutoCloseable {
             recovery.register(owner.id(), next.revision().generation, selected, store.identity(),
                     store.contents(), next.tabs());
             candidate = new CaptureWorker(next, recovery, message -> notifications.accept(message));
-            if (remember) {
-                StartupSettings.remember(program, selected);
-            }
             if (worker != null) {
-                worker.discard();
+                worker.discard(remember ? selected : null);
+            } else if (remember) {
+                recovery.materialize(selected);
             }
             worker = candidate;
         } catch (IOException | RuntimeException | Error failure) {
             try {
                 if (candidate != null) {
-                    candidate.discard();
+                    candidate.discard(null);
                 }
             } catch (IOException cleanup) {
                 failure.addSuppressed(cleanup);
@@ -100,6 +98,11 @@ public final class SessionManager implements AutoCloseable {
                 owner = null;
             }
             throw failure;
+        }
+        try {
+            recovery.materialize(null);
+        } catch (IOException deferred) {
+            notifications.accept("Startup path committed. INI update will retry on restart. " + deferred);
         }
     }
 
@@ -127,7 +130,7 @@ public final class SessionManager implements AutoCloseable {
     @Override
     public void close() throws IOException {
         if (active != null) {
-            worker.discard();
+            worker.discard(null);
             active.close();
             owner.close();
             worker = null;

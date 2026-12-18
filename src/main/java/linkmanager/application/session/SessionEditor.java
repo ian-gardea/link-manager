@@ -25,7 +25,20 @@ public final class SessionEditor {
     /** Persist exactly the confirmed revision or throw without advancing the baseline. */
     @FunctionalInterface
     public interface SaveAction {
-        void save(List<Tab> snapshot) throws IOException;
+        void save(List<Tab> snapshot, String generation, long revision) throws IOException;
+    }
+
+    /** Frozen state shared by confirmation and capture workers. Revision zero is the opening. */
+    public static final class Revision {
+        public final String generation;
+        public final long number;
+        public final List<Tab> tabs;
+
+        private Revision(String generation, long number, List<Tab> tabs) {
+            this.generation = generation;
+            this.number = number;
+            this.tabs = tabs;
+        }
     }
 
     private final SaveAction persistence;
@@ -34,11 +47,25 @@ public final class SessionEditor {
     private final List<Runnable> listeners = new ArrayList<>();
     private volatile List<Tab> current;
     private volatile List<Tab> saved;
+    private volatile Revision revision;
+    private volatile Consumer<Revision> recovery = ignored -> { };
+    private long savedRevision;
 
     /** Starts clean at the opening snapshot. */
     public SessionEditor(List<Tab> tabs, SaveAction persistence) {
         this.persistence = persistence;
         current = saved = opening = Collections.unmodifiableList(new ArrayList<>(tabs));
+        revision = new Revision(java.util.UUID.randomUUID().toString(), 0, current);
+    }
+
+    /** Register before publishing the editor. Callback only queues work and can run on either thread. */
+    void onRevision(Consumer<Revision> recovery) {
+        this.recovery = recovery;
+    }
+
+    /** Snapshot the exact revision to which a confirmation applies. */
+    public Revision revision() {
+        return revision;
     }
 
     /** Returns an immutable snapshot in manual order. */
@@ -76,6 +103,8 @@ public final class SessionEditor {
 
     private void publish(List<Tab> next) {
         current = next;
+        revision = new Revision(revision.generation, revision.number + 1, next);
+        recovery.accept(revision);
         listeners.forEach(Runnable::run);
     }
 
@@ -94,14 +123,22 @@ public final class SessionEditor {
 
     /** Advances the baseline only after successful persistence. Throws IOException on failure. */
     public synchronized void save() throws IOException {
-        save(current);
+        save(revision);
     }
 
     /** Persist a snapshot frozen on the UI thread. Later edits remain pending. */
-    public synchronized void save(List<Tab> snapshot) throws IOException {
-        if (!snapshot.equals(saved)) {
-            persistence.save(snapshot);
-            saved = snapshot;
+    public synchronized void save(Revision snapshot) throws IOException {
+        if (!snapshot.generation.equals(revision.generation) || snapshot.number < savedRevision) {
+            throw new IOException("The confirmed revision is no longer current.");
+        }
+        if (!snapshot.tabs.equals(saved)) {
+            persistence.save(snapshot.tabs, snapshot.generation, snapshot.number);
+            saved = snapshot.tabs;
+            savedRevision = snapshot.number;
+            Revision latest = revision;
+            if (latest.number > snapshot.number) {
+                recovery.accept(latest);
+            }
         }
     }
 

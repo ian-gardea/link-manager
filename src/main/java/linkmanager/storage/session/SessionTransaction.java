@@ -47,7 +47,8 @@ final class SessionTransaction {
                 throw problem("Outstanding default creation or save. Preserve the transaction ledger.");
             }
             // Retry an interrupted intent only with CREATE_NEW, never by adopting an existing file.
-            intent = previous == null ? ledger.begin(null, null, blank) : previous;
+            intent = previous == null ? ledger.begin(null, null, blank,
+                    java.util.UUID.randomUUID().toString(), 0) : previous;
             probe.at("intent");
         }
         try {
@@ -89,14 +90,14 @@ final class SessionTransaction {
     }
 
     /** Caller validated the proposed document. Confirm the prior baseline immediately before staging. */
-    void save(byte[] prior, byte[] next) throws IOException {
+    void save(byte[] prior, byte[] next, String generation, long revision) throws IOException {
         reconcile(false);
         warning = null;
         if (!Arrays.equals(prior, file.read())) {
             throw problem("Session changed. Close and reopen before editing.");
         }
         probe.at("stage");
-        write(ledger.begin(file.identity(), prior, next));
+        write(ledger.begin(file.identity(), prior, next, generation, revision));
     }
 
     /** The guard detects a missing ledger. It never substitutes for the ownership handle or images. */

@@ -18,12 +18,12 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
 /** Encodes complete version 2 sessions in manual order. */
-final class SessionWriter {
+public final class SessionWriter {
     private SessionWriter() {
     }
 
     /** Stages XML in memory for validation before any disk mutation. */
-    static byte[] encode(List<Tab> tabs) throws IOException {
+    public static byte[] encode(List<Tab> tabs) throws IOException {
         try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
             Element root = doc.createElement("session");

@@ -254,7 +254,7 @@ public final class OwnershipCheck {
                 denied(editor::save);
                 assert editor.hasPendingChanges() && Arrays.equals(old, store.contents());
                 Files.move(offline, program);
-                java.util.List<linkmanager.model.Tab> confirmed = editor.tabs();
+                SessionEditor.Revision confirmed = editor.revision();
                 editor.renameTab(0, "Later");
                 editor.save(confirmed);
                 assert editor.hasPendingChanges();

@@ -52,8 +52,6 @@ public final class SaveLedger {
 
     private final Path database;
     private final String path;
-    private final String generation = UUID.randomUUID().toString();
-    private long revision;
 
     /** Use a logical path for the portable default so it can move with its program directory. */
     public SaveLedger(Path program, Path session) {
@@ -61,7 +59,7 @@ public final class SaveLedger {
         path = session.equals(program.resolve("session.xml")) ? "default" : session.normalize().toString();
     }
 
-    private interface Work<T> {
+    interface Work<T> {
         T run(Connection connection) throws SQLException, IOException;
     }
 
@@ -75,9 +73,15 @@ public final class SaveLedger {
     }
 
     /** Initialize schema atomically. Validate durable settings on every connection. */
-    private <T> T execute(Work<T> work) throws IOException {
+    <T> T execute(Work<T> work) throws IOException {
         try {
             Class.forName("org.sqlite.JDBC");
+            // Reserve the empty database atomically before JDBC performs its own creation probe.
+            // Concurrent connections must never delete or truncate another creator's file.
+            try (java.nio.channels.FileChannel ignored = java.nio.channels.FileChannel.open(database,
+                    java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE)) {
+                // SQLite initializes and migrates the schema inside BEGIN IMMEDIATE below.
+            }
             java.util.Properties options = new java.util.Properties();
             options.setProperty("transaction_mode", "IMMEDIATE");
             try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + database, options);
@@ -103,8 +107,11 @@ public final class SaveLedger {
                                 + " path TEXT, generation TEXT, revision INTEGER, snapshot BLOB, digest BLOB)");
                         statement.execute("CREATE TABLE commits (generation TEXT PRIMARY KEY, revision INTEGER,"
                                 + " id TEXT UNIQUE, identity TEXT, digest BLOB)");
-                        statement.execute("PRAGMA user_version=1");
-                    } else if (!"1".equals(version)) {
+                        version = "1";
+                    }
+                    if ("1".equals(version)) {
+                        RecoveryLedger.migrate(statement);
+                    } else if (!"2".equals(version)) {
                         throw new IOException("Unsupported transaction ledger version " + version);
                     }
                     T result = work.run(db);
@@ -179,8 +186,9 @@ public final class SaveLedger {
     }
 
     /** Persist complete images before opening a new destination or mutating an owned one. */
-    public Entry begin(String identity, byte[] prior, byte[] proposed) throws IOException {
-        Entry entry = new Entry(UUID.randomUUID().toString(), identity, path, generation, ++revision,
+    public Entry begin(String identity, byte[] prior, byte[] proposed, String generation, long revision)
+            throws IOException {
+        Entry entry = new Entry(UUID.randomUUID().toString(), identity, path, generation, revision,
                 prior == null ? State.INTENT : State.PREPARED, prior, proposed);
         return execute(db -> {
             try (PreparedStatement insert = db.prepareStatement(
@@ -226,6 +234,7 @@ public final class SaveLedger {
                 requireOne(update);
             }
             if (state == State.COMMITTED) {
+                RecoveryLedger.committed(db, old);
                 // Keep the latest decision per owner even after checkpointing the large XML images.
                 try (PreparedStatement watermark = db.prepareStatement(
                         "INSERT INTO commits VALUES(?,?,?,?,?) ON CONFLICT(generation) DO UPDATE SET "
@@ -244,7 +253,7 @@ public final class SaveLedger {
                     retire.setLong(2, old.revision);
                     retire.executeUpdate();
                 }
-            } else if (capture) {
+            } else if (capture && !RecoveryLedger.interrupted(db, old)) {
                 try (PreparedStatement insert = db.prepareStatement(
                         "INSERT INTO interrupted SELECT id,identity,path,generation,revision,proposed,"
                                 + "proposedHash FROM saves WHERE id=?")) {
@@ -287,7 +296,7 @@ public final class SaveLedger {
         return hash(fields.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
-    private static byte[] hash(byte[] data) {
+    static byte[] hash(byte[] data) {
         try {
             return data == null ? null : MessageDigest.getInstance("SHA-256").digest(data);
         } catch (NoSuchAlgorithmException impossible) {

@@ -60,11 +60,18 @@ public final class RecoveryStore {
 
     /** Late work for a closed generation cannot recreate its publication. */
     public void publish(String generation, long revision, byte[] image) throws IOException {
-        ledger.publish(generation, revision, image);
+        if (!ledger.publish(generation, revision, image)) {
+            throw new IOException("Missing recovery generation. Verify the program ledger in " + program);
+        }
     }
 
     /** Close the generation and retire its capture atomically. */
-    public void discard(String generation) throws IOException {
-        ledger.discard(generation);
+    public void discard(String generation, Path next) throws IOException {
+        ledger.discard(generation, next);
+    }
+
+    /** Flush a startup selection or a durable pending switch to the local INI. */
+    public void materialize(Path selection) throws IOException {
+        ledger.materialize(selection, path -> linkmanager.storage.settings.StartupSettings.remember(program, path));
     }
 }

@@ -32,6 +32,10 @@ public final class StartupSettings {
 
     /** Returns null only for the portable default, even when a custom path names the local file. */
     public static Path customPath(Path programDirectory) throws IOException {
+        Path pending = new linkmanager.storage.ledger.RecoveryLedger(programDirectory).pendingPath();
+        if (pending != null) {
+            return pending.equals(programDirectory.resolve("session.xml")) ? null : pending;
+        }
         Path ini = programDirectory.resolve("link-manager.ini");
         List<String> lines;
         try {
