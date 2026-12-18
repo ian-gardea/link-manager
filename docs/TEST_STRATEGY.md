@@ -4,7 +4,7 @@ Use the [functional requirements](FUNCTIONAL_REQUIREMENTS.md) for expected behav
 
 ## First prototype
 
-### Phase 1 through Phase 3 checks
+### Phase 1 through Phase 4 checks
 
 From the repository root in PowerShell, set JAVA_HOME to the Java 8 JDK. These are standalone assertion harnesses. Maven test compilation alone does not execute them. Use the actual local repository path if Maven is configured to use another location.
 
@@ -23,6 +23,11 @@ if ($LASTEXITCODE) { throw "Ownership regression" }
 if ($LASTEXITCODE) { throw "Transaction regression" }
 & $java -ea -cp $cp linkmanager.storage.session.RecoveryCheck
 if ($LASTEXITCODE) { throw "Recovery regression" }
+& $java -ea -cp $cp linkmanager.storage.session.StartupCheck --aliases
+if ($LASTEXITCODE) { throw "Startup regression" }
+# Interactive Windows desktop only. Briefly displays four self-driven native dialogs.
+& $java -ea -cp $cp linkmanager.platform.windows.DialogCheck
+if ($LASTEXITCODE) { throw "Native dialog regression" }
 ```
 
 Initial passing environment was Windows build 26300, amd64 Java 1.8.0_101-b13, JNA 5.18.1 and local NTFS. Use an isolated writable temporary directory that allows hard links and child JVMs. The parent exercises competing opens, mapping via a new channel, deletion, rename and atomic replacement around a child save. It also kills the owner after a simulated partial overwrite and a complete undecided write. Reopening via a hard link must restore the exact original. Windows may need a short interval to release a killed process's file objects. Additional cases cover pending edits, failed switches, pre-existing readers and writers, custom paths, startup prompts through scripted answers, broken rollback data, denied staging, successful retries and independent sessions.
@@ -31,7 +36,9 @@ Phase 2 adds 36 isolated transaction trials. The harness shortens an actual writ
 
 Phase 3 uses RecoveryCheck to measure publication from the first edit with two 20-tab, 100-section, 5,000-link sessions. Keep editing every 100 ms until the first durable image appears. Require the first and final samples within ten seconds, validate the decoded final state and compare saved XML and startup settings. Check successful and rejected switches, failed retirement, deferred INI publication, Undo, Undo All, stale worker fencing, a failed capture and automatic retry. Exercise v1 migration and six commit/rollback cases with and without newer edits or Undo. Hold independent leases in two JVMs. Halt one with a capture deletion still uncommitted, claim and release its last complete image and verify the other owner's capture survives.
 
-Repeat with the packaged UI and native picker, existing mapped views, alternate drives, removable media, junctions, symlinks, synced directories, redirected paths and two SMB clients. Test parent renames and disconnects. Repeat on each target Windows version and architecture. Inject driver-level flush failures, disk exhaustion, torn sectors, loss of directory entries and power cuts on each volume separately. Process termination and simulated device divergence alone cannot establish media durability. Qualify the ten-second bound on the reference workstation under sustained launch and Save load. Phase 4 must exercise the actual prompt, Save As, decline, and retirement at the original installation.
+Phase 4 scripts the prompt interface with real handles, SQLite, Unicode destinations and halted child JVMs. StartupCheck covers portable directory moves, missing defaults, repeated import, contention, suppression of recovery, retry, cancellation, recovery before parsing, decline into fallback, exact consumption with concurrent orphans, Phase 2 handoff, confirmed replacement of empty and populated files, same-handle reuse and synthetic legacy conversion. Interrupt a recovery write before commit on existing and new targets, and after commit before INI publication. Verify prior bytes or prior absence, one eligible offer after rollback, and the committed path without a repeat offer after commit. Omit --aliases only on systems where hard links are unavailable. DialogCheck uses only its own uniquely titled test windows and verifies native Open, Save As without file creation, selection of a held name, Unicode paths and cancellation.
+
+Repeat with the packaged UI, the real 1.0 fixtures, existing mapped views, alternate drives, removable media, junctions, symlinks, synced directories and two SMB clients. Test parent renames and disconnects. Repeat on each target Windows version and architecture. Inject driver-level flush failures, disk exhaustion, torn sectors, loss of directory entries and power cuts on each volume separately. Process termination and simulated device divergence alone cannot establish media durability. Qualify the ten-second bound on the reference workstation under sustained launch and Save load. Exercise the complete interactive Swing sequence, including keyboard navigation and modal focus, separately from the scripted prompt and native dialog checks.
 
 On Windows 11 x64 with Java 8u101 (`1.8.0_101-b13`), build a two-process console harness against synthetic session files on local storage. Probe JNA in `platform.windows` with a read/write `CreateFileW` handle and share mode zero. Hold that actual file handle through write, truncate, flush and readback. From a second process, test pre-existing content handles, competing reads and writes, mapped access, rename and replacement, including through aliases. Verify that access resumes after release or process termination.
 

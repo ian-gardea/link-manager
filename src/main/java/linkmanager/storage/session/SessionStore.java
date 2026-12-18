@@ -13,7 +13,7 @@ public final class SessionStore implements AutoCloseable {
     private final Path path;
     private final SessionFileLock file;
     private final SessionTransaction transaction;
-    private final List<Tab> initial;
+    private List<Tab> initial;
     private byte[] saved;
 
     /** Acquire before parsing. Exclusive creation is reserved for the local default. */
@@ -23,19 +23,34 @@ public final class SessionStore implements AutoCloseable {
 
     /** Allow the integration harness to stop the real protocol at a deterministic boundary. */
     SessionStore(Path program, Path path, boolean create, SessionFileLock.WriteProbe probe) throws IOException {
-        this.path = path;
-        if (create && !path.equals(program.resolve("session.xml"))) {
+        this(program, path, create ? defaultBytes(program, path) : null, null, probe, true);
+    }
+
+    private static byte[] defaultBytes(Path program, Path path) throws IOException {
+        if (!path.equals(program.resolve("session.xml"))) {
             throw new IOException("Only the local default can be initialized.");
         }
+        return DefaultSession.contents();
+    }
+
+    /** Own and reconcile without parsing the configured document before recovery. */
+    public static SessionStore reserve(Path program, Path path) throws IOException {
+        return new SessionStore(program, path, null, null, point -> { }, false);
+    }
+
+    SessionStore(Path program, Path path, byte[] blank, String operation,
+            SessionFileLock.WriteProbe probe, boolean load) throws IOException {
+        this.path = path;
         transaction = new SessionTransaction(program, path, probe);
-        byte[] blank = create ? DefaultSession.contents() : null;
-        if (create) {
-            decode(blank);
-        }
-        file = transaction.acquire(blank);
+        List<Tab> validated = blank == null ? null : decode(blank);
+        file = operation == null ? transaction.acquire(blank) : transaction.acquire(blank, operation);
         try {
-            saved = file.read();
-            initial = decode(saved);
+            if (operation != null && blank != null) {
+                saved = blank;
+                initial = validated;
+            } else if (load) {
+                load();
+            }
         } catch (IOException | RuntimeException | Error failure) {
             try {
                 close();
@@ -44,6 +59,38 @@ public final class SessionStore implements AutoCloseable {
             }
             throw failure;
         }
+    }
+
+    private void load() throws IOException {
+        saved = file.read();
+        initial = decode(saved);
+    }
+
+    /** Classify only after the recovery decision. Null means the version 2 editor is ready. */
+    public LegacySession inspect() throws IOException {
+        saved = file.read();
+        if (saved.length == 0 || saved[0] == 0) {
+            throw new IOException("Empty or incomplete session. Open a verified saved copy.");
+        }
+        org.w3c.dom.Element root = SessionReader.root(new ByteArrayInputStream(saved));
+        if ("Session".equals(root.getTagName()) && !root.hasAttribute("version")) {
+            return new LegacySession(root);
+        }
+        initial = SessionReader.decode(root);
+        return null;
+    }
+
+    /** Retry the outstanding transaction without opening another content handle. */
+    void reconcile() throws IOException {
+        transaction.reconcile(false);
+    }
+
+    /** Caller confirmed replacement while this exact object was held. */
+    void replace(Path selected, byte[] xml, String operation) throws IOException {
+        List<Tab> validated = decode(xml);
+        transaction.save(file.read(), xml, operation, 0, selected);
+        saved = xml;
+        initial = validated;
     }
 
     private List<Tab> decode(byte[] bytes) throws IOException {

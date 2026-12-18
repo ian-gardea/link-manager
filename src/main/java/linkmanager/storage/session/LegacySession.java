@@ -1,0 +1,115 @@
+package linkmanager.storage.session;
+
+import java.io.IOException;
+import java.net.URLDecoder;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.UUID;
+import linkmanager.model.Link;
+import linkmanager.model.Section;
+import linkmanager.model.Tab;
+import org.w3c.dom.Element;
+
+/** Validated unversioned 1.0 input. Convert in document order only after explicit consent. */
+public final class LegacySession {
+    private final List<Element> tabs;
+
+    LegacySession(Element root) throws IOException {
+        if (root.hasAttributes()) {
+            throw new IOException("Unrecognized legacy session attributes.");
+        }
+        SessionReader.requireChildren(root, "Tab");
+        tabs = SessionReader.children(root, "Tab");
+        for (Element tab : tabs) {
+            require(tab, "ID", "Name");
+            SessionReader.requireChildren(tab, "Link");
+            for (Element link : SessionReader.children(tab, "Link")) {
+                require(link, "ID", "Name", "Type", "Target");
+                SessionReader.requireChildren(link);
+                if (!link.getTextContent().trim().isEmpty()) {
+                    throw new IOException("Unexpected text in legacy link.");
+                }
+            }
+        }
+    }
+
+    private static void require(Element element, String... attributes) throws IOException {
+        for (String attribute : attributes) {
+            if (!element.hasAttribute(attribute)) {
+                throw new IOException("Missing " + attribute + " on legacy " + element.getTagName());
+            }
+        }
+    }
+
+    private static String id() {
+        return UUID.randomUUID().toString();
+    }
+
+    /** Return complete version 2 XML and append skipped entries to the caller's summary. */
+    public byte[] convert(List<String> skipped) throws IOException {
+        List<Tab> result = new ArrayList<>();
+        for (Element tab : tabs) {
+            String name = tab.getAttribute("Name");
+            if (name.trim().isEmpty()) {
+                name = "Default";
+            }
+            List<Section> sections = new ArrayList<>();
+            List<Link> links = new ArrayList<>();
+            String section = null;
+            int separators = 0;
+            for (Element item : SessionReader.children(tab, "Link")) {
+                String label = item.getAttribute("Name");
+                String target = item.getAttribute("Target");
+                String type = item.getAttribute("Type");
+                if (target.contains("CUSTOM_VAR")) {
+                    skipped.add(name + " — " + label);
+                } else if ("sep".equals(type)) {
+                    if (section != null) {
+                        sections.add(new Section(id(), section, links));
+                    }
+                    links = new ArrayList<>();
+                    separators++;
+                    section = label.trim().matches("_*") ? "Section " + separators : label;
+                } else {
+                    if (section == null) {
+                        section = "Default";
+                    }
+                    links.add(convertLink(label, type, target));
+                }
+            }
+            if (section != null) {
+                sections.add(new Section(id(), section, links));
+            }
+            result.add(new Tab(id(), name, false, "CUSTOM", sections));
+        }
+        if (result.isEmpty()) {
+            return DefaultSession.contents();
+        }
+        return SessionWriter.encode(result);
+    }
+
+    private static Link convertLink(String name, String type, String target) throws IOException {
+        String kind;
+        if ("http".equals(type) && target.matches("(?i)https?://.+")) {
+            kind = "WEB";
+        } else if (("file".equals(type) && target.matches("[A-Za-z]:[\\\\/].+"))
+                || ("ftp".equals(type) && (target.startsWith("\\\\") || target.startsWith("%WINDIR%")))) {
+            kind = "PATH";
+        } else if ("cmd".equals(type)) {
+            try {
+                target = URLDecoder.decode(target, "UTF-8");
+            } catch (IllegalArgumentException malformed) {
+                throw new IOException("Invalid encoded command for " + name, malformed);
+            }
+            if (!target.startsWith("COMMAND:") || target.indexOf('\uFFFD') >= 0) {
+                throw new IOException("Invalid legacy command for " + name);
+            }
+            target = target.substring("COMMAND:".length());
+            kind = "CMD";
+        } else {
+            throw new IOException("Unsupported or conflicting legacy target for " + name + " (" + type + ")");
+        }
+        return new Link(id(), name, kind, target, Collections.emptyList(), null);
+    }
+}

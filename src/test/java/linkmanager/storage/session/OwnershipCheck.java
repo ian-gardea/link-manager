@@ -172,6 +172,13 @@ public final class OwnershipCheck {
         public Path choose() {
             return choices[index++];
         }
+
+        public int recovery(String source, long time) { throw new AssertionError("Unexpected recovery"); }
+        public Path saveAs(boolean conversion) { throw new AssertionError(); }
+        public boolean overwrite(Path file) { throw new AssertionError(); }
+        public boolean convert(Path source) { throw new AssertionError(); }
+        public void skipped(java.util.List<String> entries) { throw new AssertionError(); }
+        public void error(String message) { throw new AssertionError(message); }
     }
 
     private static void startup(Path program, Path file, Path other) throws Exception {

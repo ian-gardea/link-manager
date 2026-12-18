@@ -190,6 +190,11 @@ public final class SessionFileLock implements AutoCloseable {
         verify();
         probe.at("before-write");
         check(api.SetFilePointerEx(handle, 0, null, 0), "Seek");
+        if (data.length == 0) {
+            check(api.SetEndOfFile(handle), "Restore empty destination");
+            flushAndVerify(data);
+            return;
+        }
         IntByReference count = new IntByReference();
         int length = probe.length(data.length);
         if (length <= 0 || length > data.length) {

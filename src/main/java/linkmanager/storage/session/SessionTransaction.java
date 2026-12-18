@@ -39,16 +39,23 @@ final class SessionTransaction {
 
     /** Record prior absence before CREATE_NEW. Never delete an object with uncertain provenance. */
     SessionFileLock acquire(byte[] blank) throws IOException {
-        boolean local = path.equals(program.resolve("session.xml"));
-        Entry previous = local ? ledger.find(null) : null;
+        return acquire(blank, java.util.UUID.randomUUID().toString());
+    }
+
+    /** A new recovery or conversion uses its own intent, never a previous destination's payload. */
+    SessionFileLock acquire(byte[] blank, String operation) throws IOException {
+        Entry previous = ledger.find(null);
         Entry intent = null;
         if (blank != null) {
             if (previous != null && previous.state != State.INTENT) {
                 throw problem("Outstanding default creation or save. Preserve the transaction ledger.");
             }
             // Retry an interrupted intent only with CREATE_NEW, never by adopting an existing file.
-            intent = previous == null ? ledger.begin(null, null, blank,
-                    java.util.UUID.randomUUID().toString(), 0) : previous;
+            if (previous != null && (previous.destination() || operation.startsWith(SaveLedger.RECOVER)
+                    || operation.startsWith(SaveLedger.CONVERT))) {
+                throw problem("Reconcile the previous creation before selecting this destination.");
+            }
+            intent = previous == null ? ledger.begin(null, null, blank, operation, 0) : previous;
             probe.at("intent");
         }
         try {
@@ -60,7 +67,8 @@ final class SessionTransaction {
             }
             throw appeared;
         } catch (NoSuchFileException absent) {
-            if (previous != null && previous.creation() && previous.state == State.ABORTED) {
+            if (previous != null && previous.creation() && (previous.state == State.ABORTED
+                    || (previous.state == State.INTENT && previous.destination()))) {
                 ledger.forget(previous);
             } else if (previous != null && previous.state != State.INTENT) {
                 throw problem("Missing file with an outstanding transaction. Preserve the ledger.");
@@ -91,13 +99,21 @@ final class SessionTransaction {
 
     /** Caller validated the proposed document. Confirm the prior baseline immediately before staging. */
     void save(byte[] prior, byte[] next, String generation, long revision) throws IOException {
+        save(prior, next, generation, revision, path);
+    }
+
+    /** A selected alias can share the held handle while retaining its own startup spelling. */
+    void save(byte[] prior, byte[] next, String generation, long revision, Path selected) throws IOException {
         reconcile(false);
         warning = null;
         if (!Arrays.equals(prior, file.read())) {
             throw problem("Session changed. Close and reopen before editing.");
         }
         probe.at("stage");
-        write(ledger.begin(file.identity(), prior, next, generation, revision));
+        if (!file.matches(selected)) {
+            throw problem("The selected destination changed. Select it again.");
+        }
+        write(new SaveLedger(program, selected).begin(file.identity(), prior, next, generation, revision));
     }
 
     /** The guard detects a missing ledger. It never substitutes for the ownership handle or images. */
@@ -113,6 +129,10 @@ final class SessionTransaction {
             probe.at("prepared");
             file.writeVerified(persisted.after, probe);
             probe.at("before-commit");
+            if (persisted.destination() && !file.matches("default".equals(persisted.path)
+                    ? program.resolve("session.xml") : java.nio.file.Paths.get(persisted.path))) {
+                throw problem("Destination changed during Save As. Select it again.");
+            }
         } catch (IOException failure) {
             try {
                 reconcile(false);
@@ -177,7 +197,7 @@ final class SessionTransaction {
         } else if (entry.creation()) {
             undoCreation(entry, actual);
             if (startup) {
-                throw problem("Interrupted default creation was removed. Restart to create a fresh default.");
+                throw new Removed(path + ": interrupted creation was removed.");
             }
             return;
         } else if (entry.state == State.ABORTED) {
@@ -213,6 +233,11 @@ final class SessionTransaction {
         if (actual.length == 0 || actual[0] != 0) {
             return false;
         }
+        if (entry.before.length == 0) {
+            return actual.length <= entry.after.length
+                    && Arrays.equals(Arrays.copyOfRange(actual, 1, actual.length),
+                            Arrays.copyOfRange(entry.after, 1, actual.length));
+        }
         byte[] body = actual.clone();
         body[0] = entry.before[0];
         return RollbackJournal.consistent(body, entry.before, entry.after);
@@ -224,7 +249,7 @@ final class SessionTransaction {
         if (actual.length != 0 && actual[0] == 0) {
             expected[0] = 0;
         }
-        if (!path.equals(program.resolve("session.xml")) || actual.length > entry.after.length
+        if ((!entry.destination() && !path.equals(program.resolve("session.xml"))) || actual.length > entry.after.length
                 || !Arrays.equals(actual, expected)) {
             throw problem("Cannot prove ownership of incomplete creation. Preserve the file for review.");
         }
@@ -236,6 +261,13 @@ final class SessionTransaction {
         file.close();
         ledger.forget(entry);
         pending = null;
+    }
+
+    /** The previously absent destination was restored to absence and its record checkpointed. */
+    static final class Removed extends IOException {
+        Removed(String reason) {
+            super(reason);
+        }
     }
 
     private IOException problem(String reason) {

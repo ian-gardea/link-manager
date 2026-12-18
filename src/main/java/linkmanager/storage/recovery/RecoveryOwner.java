@@ -44,19 +44,31 @@ public final class RecoveryOwner implements AutoCloseable {
         }
     }
 
-    /** Retain ownership until the future prompt completes. Closing alone preserves eligibility. */
+    /** Retain ownership through the prompt and retries. Closing alone preserves eligibility. */
     public static final class Claim implements AutoCloseable {
         public final RecoveryLedger.Image image;
         private final SessionFileLock lease;
+        private boolean retired;
 
         private Claim(RecoveryLedger.Image image, SessionFileLock lease) {
             this.image = image;
             this.lease = lease;
         }
 
+        /** Call only after the ledger decision has retired this image. */
+        public void retired() {
+            retired = true;
+        }
+
         @Override
         public void close() throws IOException {
-            lease.close();
+            try {
+                if (retired) {
+                    lease.deleteCreated();
+                }
+            } finally {
+                lease.close();
+            }
         }
     }
 
@@ -66,7 +78,22 @@ public final class RecoveryOwner implements AutoCloseable {
         for (RecoveryLedger.Candidate candidate : ledger.candidates()) {
             SessionFileLock acquired;
             try {
-                acquired = new SessionFileLock(path(program, candidate.owner), false);
+                Path name = path(program, candidate.owner);
+                try {
+                    acquired = new SessionFileLock(name, false, true);
+                } catch (java.nio.file.NoSuchFileException absent) {
+                    if (ledger.read(candidate) == null) {
+                        continue;
+                    }
+                    if (!candidate.legacyRecord) {
+                        throw absent;
+                    }
+                    try {
+                        acquired = new SessionFileLock(name, true);
+                    } catch (java.nio.file.FileAlreadyExistsException raced) {
+                        continue;
+                    }
+                }
             } catch (SessionFileLock.SharingViolation busy) {
                 continue;
             }

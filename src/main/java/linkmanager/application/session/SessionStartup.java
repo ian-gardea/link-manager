@@ -4,33 +4,61 @@ import java.io.IOException;
 import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import linkmanager.storage.ledger.RecoveryLedger;
+import linkmanager.storage.recovery.RecoveryOwner;
+import linkmanager.storage.session.LegacySession;
+import linkmanager.storage.session.SessionDestination;
+import linkmanager.storage.session.SessionStore;
 import linkmanager.storage.settings.StartupSettings;
 
-/** Runs startup on a worker. Prompt implementations marshal interaction to the UI thread. */
+/** Serialized startup on the main worker. No dialogs run while a SQLite transaction is held. */
 public final class SessionStartup {
-    private SessionStartup() {
+    private final Path program;
+    private final Prompts prompts;
+    private final SessionDestination destination;
+
+    private SessionStartup(Path program, Prompts prompts) {
+        this.program = program;
+        this.prompts = prompts;
+        destination = new SessionDestination(program);
     }
 
-    /** A null selection cancels the picker and returns to the previous prompt. */
+    /** Null cancels a picker. Closing a recovery prompt must never imply discard. */
     public interface Prompts {
         int CREATE = 0, IMPORT = 1, CANCEL = 2;
+        int RECOVER = 0, DECLINE = 1;
         int missingDefault(Path path);
         boolean openExisting(String error);
-        Path choose();
+        Path choose() throws IOException;
+        int recovery(String source, long published);
+        Path saveAs(boolean conversion) throws IOException;
+        boolean overwrite(Path selected);
+        boolean convert(Path source);
+        void skipped(List<String> entries);
+        void error(String message);
     }
 
-    /** Return an owned session or null for Cancel. Never create a custom or browsed file. */
+    /** Return a fully owned session or null if the user aborts. */
     public static SessionManager start(Path program, Prompts prompts) throws IOException {
-        SessionManager manager = new SessionManager(program);
-        Path custom = StartupSettings.customPath(program);
-        Path selected = custom == null ? program.resolve("session.xml") : custom;
+        return new SessionStartup(program, prompts).run();
+    }
+
+    private SessionManager run() throws IOException {
+        Path selected = program.resolve("session.xml");
         String problem = null;
+        boolean local = false;
         try {
-            manager.activate(selected, false, false);
-            return manager;
+            Path custom = StartupSettings.customPath(program);
+            local = custom == null;
+            if (!local) {
+                selected = custom;
+            }
+            return select(selected, true, false);
         } catch (NoSuchFileException missing) {
-            if (custom != null) {
-                problem = missing.getMessage();
+            if (!local || !selected.toString().equalsIgnoreCase(missing.getFile())) {
+                problem = selected + "\n" + missing.getMessage();
             }
         } catch (IOException failure) {
             problem = selected + "\n" + failure.getMessage();
@@ -42,11 +70,10 @@ public final class SessionStartup {
                 if (action == Prompts.CREATE) {
                     try {
                         try {
-                            manager.activate(selected, true, false);
+                            return select(selected, true, true);
                         } catch (FileAlreadyExistsException appeared) {
-                            manager.activate(selected, false, false);
+                            return select(selected, true, false);
                         }
-                        return manager;
                     } catch (IOException failure) {
                         problem = selected + "\n" + failure.getMessage();
                         continue;
@@ -58,14 +85,126 @@ public final class SessionStartup {
             } else if (!prompts.openExisting(problem)) {
                 return null;
             }
-            Path choice = prompts.choose();
-            if (choice != null) {
-                try {
-                    manager.open(choice);
-                    return manager;
-                } catch (IOException failure) {
-                    problem = choice + "\n" + failure.getMessage();
+            Path choice = null;
+            try {
+                choice = prompts.choose();
+                if (choice != null) {
+                    SessionManager result = select(choice, false, false);
+                    if (result != null) {
+                        return result;
+                    }
                 }
+            } catch (IOException failure) {
+                String message = (choice == null ? "" : choice + "\n") + failure.getMessage();
+                if (problem == null) {
+                    prompts.error(message);
+                } else {
+                    problem = message;
+                }
+            }
+        }
+    }
+
+    /** Alternatives never bypass a failed configured ownership check to reach recovery. */
+    private SessionManager select(Path path, boolean configured, boolean create) throws IOException {
+        SessionStore source = create ? new SessionStore(program, path, true) : SessionStore.reserve(program, path);
+        SessionManager manager = new SessionManager(program);
+        try {
+            if (configured) {
+                try (RecoveryOwner.Claim claim = RecoveryOwner.claimNext(program)) {
+                    if (claim != null) {
+                        RecoveryLedger.Image image = claim.image;
+                        while (true) {
+                            destination.reconcile(source, image.id);
+                            int answer = prompts.recovery(image.source, image.published);
+                            if (answer == Prompts.DECLINE) {
+                                new RecoveryLedger(program).decline(image);
+                                claim.retired();
+                                break;
+                            }
+                            if (answer != Prompts.RECOVER) {
+                                return null;
+                            }
+                            Path selected = null;
+                            SessionStore recovered;
+                            try {
+                                selected = prompts.saveAs(false);
+                                if (selected == null) {
+                                    continue;
+                                }
+                                recovered = destination.write(source, selected, image.xml, image.id, prompts::overwrite);
+                            } catch (IOException failure) {
+                                prompts.error((selected == null ? "" : selected + "\n") + failure.getMessage());
+                                continue;
+                            }
+                            if (recovered != null) {
+                                claim.retired();
+                                adoptDestination(manager, source, recovered, selected);
+                                return manager;
+                            }
+                        }
+                    }
+                }
+            }
+            LegacySession legacy = source.inspect();
+            if (legacy == null) {
+                manager.adopt(path, source, !configured);
+                return manager;
+            }
+            if (!prompts.convert(path)) {
+                return null;
+            }
+            List<String> skipped = new ArrayList<>();
+            byte[] xml = legacy.convert(skipped);
+            while (true) {
+                Path selected = prompts.saveAs(true);
+                if (selected == null) {
+                    return null;
+                }
+                SessionStore converted;
+                try {
+                    converted = destination.write(source, selected, xml, null, prompts::overwrite);
+                } catch (IOException failure) {
+                    prompts.error(selected + "\n" + failure.getMessage());
+                    continue;
+                }
+                if (converted != null) {
+                    adoptDestination(manager, source, converted, selected);
+                    if (!skipped.isEmpty()) {
+                        prompts.skipped(skipped);
+                    }
+                    return manager;
+                }
+            }
+        } catch (IOException | RuntimeException | Error failure) {
+            try {
+                manager.close();
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        } finally {
+            if (!manager.owns(source)) {
+                try {
+                    source.close();
+                } catch (IOException failure) {
+                    if (manager.editor() == null) {
+                        throw failure;
+                    }
+                    prompts.error("Session opened. Previous handle cleanup failed. " + failure.getMessage());
+                }
+            }
+        }
+    }
+
+    /** The Save As decision already made the path effective. Never overwrite a later INI patch. */
+    private void adoptDestination(SessionManager manager, SessionStore source, SessionStore target,
+            Path selected) throws IOException {
+        try {
+            manager.adopt(selected, target, false);
+        } finally {
+            if (target != source && !manager.owns(target)) {
+                target.close();
             }
         }
     }

@@ -327,14 +327,29 @@ public final class RecoveryCheck {
             sql.execute("DROP TABLE origin");
             sql.execute("DROP TABLE discarded");
             sql.execute("DROP TABLE startup_patch");
-            sql.execute("INSERT INTO interrupted(id) VALUES('legacy')");
+            try (java.sql.PreparedStatement insert = db.prepareStatement(
+                    "INSERT INTO interrupted VALUES(?,?,?,?,?,?,?)")) {
+                byte[] xml = DefaultSession.contents();
+                insert.setString(1, java.util.UUID.randomUUID().toString());
+                insert.setString(2, "fixture");
+                insert.setString(3, "default");
+                insert.setString(4, "legacy");
+                insert.setLong(5, 1);
+                insert.setBytes(6, xml);
+                insert.setBytes(7, java.security.MessageDigest.getInstance("SHA-256").digest(xml));
+                insert.executeUpdate();
+            }
             sql.execute("PRAGMA user_version=1");
         }
-        assert new RecoveryLedger(program).candidates().isEmpty();
-        try (Connection db = connection(program); Statement sql = db.createStatement();
-                java.sql.ResultSet rows = sql.executeQuery("SELECT id FROM interrupted WHERE id='legacy'")) {
-            assert rows.next();
+        RecoveryLedger ledger = new RecoveryLedger(program);
+        assert ledger.candidates().size() == 1;
+        try (RecoveryOwner.Claim claim = RecoveryOwner.claimNext(program)) {
+            assert claim != null && claim.image.generation.equals("legacy");
+            assert decode(claim.image).get(0).name.equals("Default");
+            ledger.decline(claim.image);
+            claim.retired();
         }
+        assert ledger.candidates().isEmpty();
     }
 
     /** Continuous editing cannot postpone the first deadline. Another instance saves concurrently. */

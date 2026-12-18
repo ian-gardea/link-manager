@@ -42,10 +42,8 @@ public final class SessionManager implements AutoCloseable {
     /** Keep the former owner and edits intact until candidate preparation succeeds. */
     void activate(Path selected, boolean create, boolean remember) throws IOException {
         SessionStore candidate = new SessionStore(program, selected, create);
-        SessionEditor next;
         try {
-            next = new SessionEditor(candidate.initialTabs(), candidate::save);
-            attach(candidate, next, selected, remember);
+            adopt(selected, candidate, remember);
         } catch (IOException | RuntimeException | Error failure) {
             try {
                 candidate.close();
@@ -54,12 +52,22 @@ public final class SessionManager implements AutoCloseable {
             }
             throw failure;
         }
+    }
+
+    /** Transfer an already owned and validated startup selection without a close/reopen interval. */
+    void adopt(Path selected, SessionStore candidate, boolean remember) throws IOException {
+        SessionEditor next = new SessionEditor(candidate.initialTabs(), candidate::save);
+        attach(candidate, next, selected, remember);
         SessionStore previous = active;
         active = candidate;
         editor = next;
         path = selected;
         if (previous != null) {
-            previous.close();
+            try {
+                previous.close();
+            } catch (IOException cleanup) {
+                notifications.accept("Session switched. Previous handle cleanup failed. " + cleanup);
+            }
         }
     }
 
@@ -109,6 +117,11 @@ public final class SessionManager implements AutoCloseable {
     /** Receives recovery diagnostics on the worker. Swing subscribers must dispatch to the EDT. */
     public void onNotification(Consumer<String> listener) {
         notifications = listener;
+    }
+
+    /** Check transfer of a startup store before releasing unused handles. */
+    boolean owns(SessionStore store) {
+        return active == store;
     }
 
     /** Returns the active editor after a successful transition. */

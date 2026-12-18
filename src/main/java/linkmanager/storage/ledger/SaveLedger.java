@@ -18,6 +18,10 @@ import java.util.UUID;
  * Never hold a database transaction across session I/O or interaction with Swing.
  */
 public final class SaveLedger {
+    /** Reserved operation namespaces. Normal generations are UUIDs. These IDs are checksummed
+     * with the destination path and both images, including in version 2 databases. */
+    public static final String RECOVER = "recover/";
+    public static final String CONVERT = "convert/";
     /** Only COMMITTED and ABORTED allow reclamation after target verification. */
     public enum State { INTENT, PREPARED, RESTORING, COMMITTED, ABORTED }
 
@@ -47,6 +51,11 @@ public final class SaveLedger {
         /** Only CREATE has no prior image. */
         public boolean creation() {
             return before == null;
+        }
+
+        /** A Save As rollback preserves the source. It never creates a second candidate. */
+        public boolean destination() {
+            return generation.startsWith(RECOVER) || generation.startsWith(CONVERT);
         }
     }
 
@@ -234,6 +243,9 @@ public final class SaveLedger {
                 requireOne(update);
             }
             if (state == State.COMMITTED) {
+                if (old.destination()) {
+                    RecoveryLedger.destinationCommitted(db, old);
+                }
                 RecoveryLedger.committed(db, old);
                 // Keep the latest decision per owner even after checkpointing the large XML images.
                 try (PreparedStatement watermark = db.prepareStatement(
@@ -253,7 +265,7 @@ public final class SaveLedger {
                     retire.setLong(2, old.revision);
                     retire.executeUpdate();
                 }
-            } else if (capture && !RecoveryLedger.interrupted(db, old)) {
+            } else if (capture && !old.destination() && !RecoveryLedger.interrupted(db, old)) {
                 try (PreparedStatement insert = db.prepareStatement(
                         "INSERT INTO interrupted SELECT id,identity,path,generation,revision,proposed,"
                                 + "proposedHash FROM saves WHERE id=?")) {

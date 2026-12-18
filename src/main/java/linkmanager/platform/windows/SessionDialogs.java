@@ -1,0 +1,95 @@
+package linkmanager.platform.windows;
+
+import com.sun.jna.Memory;
+import com.sun.jna.Native;
+import com.sun.jna.Pointer;
+import com.sun.jna.Structure;
+import com.sun.jna.WString;
+import com.sun.jna.win32.StdCallLibrary;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+/** Native Unicode common dialogs before the main frame exists. Invoke on the startup thread only. */
+public final class SessionDialogs {
+    private SessionDialogs() {
+    }
+
+    private interface Common extends StdCallLibrary {
+        boolean GetOpenFileNameW(Options options);
+        boolean GetSaveFileNameW(Options options);
+        int CommDlgExtendedError();
+    }
+
+    private interface Ole extends StdCallLibrary {
+        int OleInitialize(Pointer reserved);
+        void OleUninitialize();
+    }
+
+    /** Exact OPENFILENAMEW layout. Pointer-sized hook and application fields stay null. */
+    @Structure.FieldOrder({"size", "owner", "instance", "filter", "customFilter", "customSize",
+            "filterIndex", "file", "capacity", "fileTitle", "titleSize", "directory", "title", "flags",
+            "fileOffset", "extensionOffset", "defaultExtension", "data", "hook", "template",
+            "reserved", "reservedSize", "flagsEx"})
+    public static final class Options extends Structure {
+        public int size;
+        public Pointer owner, instance, filter, customFilter;
+        public int customSize, filterIndex;
+        public Pointer file;
+        public int capacity;
+        public Pointer fileTitle;
+        public int titleSize;
+        public Pointer directory;
+        public WString title;
+        public int flags;
+        public short fileOffset, extensionOffset;
+        public WString defaultExtension;
+        public Pointer data, hook, template, reserved;
+        public int reservedSize, flagsEx;
+    }
+
+    /** Return null on cancellation. The dialog must never create a test file or approve an overwrite. */
+    public static Path choose(boolean save, String title) throws IOException {
+        Options options = new Options();
+        options.size = options.size();
+        options.title = new WString(title);
+        options.capacity = 32768;
+        Memory buffer = new Memory(options.capacity * 2L);
+        buffer.clear();
+        options.file = buffer;
+        byte[] filters = "XML sessions (*.xml)\0*.xml\0All files (*.*)\0*.*\0\0".getBytes(StandardCharsets.UTF_16LE);
+        Memory filter = new Memory(filters.length);
+        filter.write(0, filters, 0, filters.length);
+        options.filter = filter;
+        options.filterIndex = 1;
+        options.defaultExtension = new WString("xml");
+        // EXPLORER, NOCHANGEDIR, HIDEREADONLY, PATHMUSTEXIST, SHAREAWARE, NOTESTFILECREATE.
+        options.flags = 0x80000 | 8 | 4 | 0x800 | 0x4000 | 0x10000 | 0x02000000; // DONTADDTORECENT
+        if (!save) {
+            options.flags |= 0x1000; // FILEMUSTEXIST
+        }
+        try {
+            Ole ole = Native.load("ole32", Ole.class);
+            Common dialogs = Native.load("comdlg32", Common.class);
+            int result = ole.OleInitialize(null);
+            if (result < 0) {
+                throw new IOException("Windows dialog initialization failed: " + Integer.toHexString(result));
+            }
+            try {
+                if (save ? dialogs.GetSaveFileNameW(options) : dialogs.GetOpenFileNameW(options)) {
+                    return Paths.get(buffer.getWideString(0));
+                }
+                int code = dialogs.CommDlgExtendedError();
+                if (code != 0) {
+                    throw new IOException("Windows file dialog failed: " + code);
+                }
+                return null;
+            } finally {
+                ole.OleUninitialize();
+            }
+        } catch (LinkageError | RuntimeException failure) {
+            throw new IOException("Cannot open the Windows file dialog. " + failure, failure);
+        }
+    }
+}

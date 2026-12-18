@@ -256,10 +256,12 @@ public final class RecoveryLedger {
     public static final class Candidate {
         public final String owner;
         public final String id;
+        public final boolean legacyRecord;
 
-        private Candidate(String owner, String id) {
+        private Candidate(String owner, String id, boolean legacyRecord) {
             this.owner = owner;
             this.id = id;
+            this.legacyRecord = legacyRecord;
         }
     }
 
@@ -275,7 +277,14 @@ public final class RecoveryLedger {
             try (Statement sql = db.createStatement(); ResultSet rows = sql.executeQuery(
                     "SELECT g.owner,c.id" + ELIGIBLE + " ORDER BY c.sequence DESC,c.id")) {
                 while (rows.next()) {
-                    result.add(new Candidate(rows.getString(1), rows.getString(2)));
+                    result.add(new Candidate(rows.getString(1), rows.getString(2), false));
+                }
+            }
+            // Phase 2 stored no publication time or owner. Use its transaction UUID as a lease key.
+            try (Statement sql = db.createStatement(); ResultSet rows = sql.executeQuery(
+                    "SELECT id FROM interrupted ORDER BY rowid DESC")) {
+                while (rows.next()) {
+                    result.add(new Candidate(rows.getString(1), rows.getString(1), true));
                 }
             }
             return result;
@@ -287,6 +296,22 @@ public final class RecoveryLedger {
         public final String origin, owner, generation, id, source, identity;
         public final long revision, published;
         public final byte[] base, xml;
+
+        private Image(ResultSet row, Path program) throws SQLException, IOException {
+            origin = row.getString("origin");
+            owner = id = row.getString("id");
+            generation = row.getString("generation");
+            source = "default".equals(row.getString("path"))
+                    ? program.resolve("session.xml").toString() : row.getString("path");
+            identity = row.getString("identity");
+            revision = row.getLong("revision");
+            published = 0;
+            base = null;
+            xml = row.getBytes("snapshot");
+            if (xml == null || !Arrays.equals(hash(xml), row.getBytes("digest"))) {
+                throw new IOException("Damaged interrupted save " + id);
+            }
+        }
 
         private Image(ResultSet row) throws SQLException, IOException {
             origin = row.getString("origin");
@@ -313,6 +338,15 @@ public final class RecoveryLedger {
     /** Recheck the exact publication after claiming its owner. Null means it was superseded. */
     public Image read(Candidate candidate) throws IOException {
         return ledger.execute(db -> {
+            if (candidate.legacyRecord) {
+                try (PreparedStatement query = db.prepareStatement(
+                        "SELECT i.*,o.id AS origin FROM interrupted i CROSS JOIN origin o WHERE i.id=?")) {
+                    query.setString(1, candidate.id);
+                    try (ResultSet row = query.executeQuery()) {
+                        return row.next() ? new Image(row, program) : null;
+                    }
+                }
+            }
             try (PreparedStatement query = db.prepareStatement(
                     "SELECT c.*,g.owner,g.source,g.identity,g.base,o.id AS origin" + ELIGIBLE
                             + " AND g.owner=? AND c.id=?")) {
@@ -323,5 +357,75 @@ public final class RecoveryLedger {
                 }
             }
         });
+    }
+
+    /** A pending destination must be exclusively reconciled before disposing of this claim. */
+    public Path pendingDestination(String id) throws IOException {
+        return ledger.execute(db -> {
+            try (PreparedStatement query = db.prepareStatement("SELECT path FROM saves WHERE generation=?")) {
+                query.setString(1, SaveLedger.RECOVER + id);
+                try (ResultSet row = query.executeQuery()) {
+                    if (!row.next()) {
+                        return null;
+                    }
+                    String path = row.getString(1);
+                    if (row.next()) {
+                        throw new IOException("Conflicting pending recovery destinations.");
+                    }
+                    return "default".equals(path) ? program.resolve("session.xml") : java.nio.file.Paths.get(path);
+                }
+            }
+        });
+    }
+
+    /** Retire only the exact offered payload while its lease is still held. */
+    public void decline(Image image) throws IOException {
+        ledger.execute(db -> {
+            try (PreparedStatement check = db.prepareStatement("SELECT 1 FROM saves WHERE generation=?")) {
+                check.setString(1, SaveLedger.RECOVER + image.id);
+                try (ResultSet row = check.executeQuery()) {
+                    if (row.next()) {
+                        throw new IOException("Resolve the interrupted recovery destination first.");
+                    }
+                }
+            }
+            consume(db, image.id, image.xml);
+            return null;
+        });
+    }
+
+    /** Called inside the same SQLite decision as COMMITTED, after target flush and verification. */
+    static void destinationCommitted(Connection db, SaveLedger.Entry entry) throws SQLException {
+        if (entry.generation.startsWith(SaveLedger.RECOVER)) {
+            consume(db, entry.generation.substring(SaveLedger.RECOVER.length()), entry.after);
+        }
+        try (PreparedStatement patch = db.prepareStatement("INSERT OR REPLACE INTO startup_patch VALUES(1,?)")) {
+            patch.setString(1, entry.path);
+            patch.executeUpdate();
+        }
+    }
+
+    private static void consume(Connection db, String id, byte[] xml) throws SQLException {
+        try (PreparedStatement delete = db.prepareStatement(
+                "DELETE FROM generations WHERE generation IN (SELECT generation FROM captures WHERE id=? AND snapshot=?)")) {
+            delete.setString(1, id);
+            delete.setBytes(2, xml);
+            if (delete.executeUpdate() == 1) {
+                try (PreparedStatement remove = db.prepareStatement("DELETE FROM captures WHERE id=?")) {
+                    remove.setString(1, id);
+                    if (remove.executeUpdate() == 1) {
+                        return;
+                    }
+                }
+                throw new SQLException("Cannot retire the claimed recovery image.");
+            }
+        }
+        try (PreparedStatement old = db.prepareStatement("DELETE FROM interrupted WHERE id=? AND snapshot=?")) {
+            old.setString(1, id);
+            old.setBytes(2, xml);
+            if (old.executeUpdate() != 1) {
+                throw new SQLException("Recovery image changed or was already consumed.");
+            }
+        }
     }
 }

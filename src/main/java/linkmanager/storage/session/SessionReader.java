@@ -22,6 +22,11 @@ public final class SessionReader {
 
     /** Decode a supplied snapshot. The caller owns and closes the stream. */
     public static List<Tab> read(InputStream input) throws IOException {
+        return decode(root(input));
+    }
+
+    /** Both recognized versions use the same hardened document parser. */
+    static Element root(InputStream input) throws IOException {
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
@@ -30,24 +35,38 @@ public final class SessionReader {
             factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
             factory.setXIncludeAware(false);
 
-            Element root = factory.newDocumentBuilder().parse(input).getDocumentElement();
-            if (!"session".equals(root.getTagName()) || !"2".equals(root.getAttribute("version"))) {
-                throw new IOException("Expected a version 2 session.");
-            }
-
-            return tabs(root);
+            return factory.newDocumentBuilder().parse(input).getDocumentElement();
         } catch (ParserConfigurationException | SAXException | IllegalArgumentException failure) {
             throw new IOException(failure.getMessage(), failure);
         }
     }
 
-    private static List<Tab> tabs(Element root) throws IOException {
+    /** Reject unrecognized structures instead of silently dropping entries on the next save. */
+    static List<Tab> decode(Element root) throws IOException {
+        if (!"session".equals(root.getTagName()) || !"2".equals(root.getAttribute("version"))) {
+            throw new IOException("Expected a version 2 session.");
+        }
+        java.util.Set<String> ids = new java.util.HashSet<>();
+        requireChildren(root, "tab");
         List<Tab> tabs = new ArrayList<>();
         for (Element tab : children(root, "tab")) {
+            unique(tab, ids);
+            requireChildren(tab, "section");
+            if (!tab.getAttribute("sort").matches("CUSTOM|NAME|TYPE|")
+                    || !tab.getAttribute("automaticName").matches("true|false|")) {
+                throw new IOException("Unknown tab sort or automatic name setting.");
+            }
             List<Section> sections = new ArrayList<>();
             for (Element section : children(tab, "section")) {
+                unique(section, ids);
+                requireChildren(section, "link");
+                if (!section.getAttribute("type").matches("section|")) {
+                    throw new IOException("Invalid section type.");
+                }
                 List<Link> links = new ArrayList<>();
                 for (Element link : children(section, "link")) {
+                    unique(link, ids);
+                    requireChildren(link, "target");
                     links.add(readLink(link));
                 }
                 sections.add(new Section(section.getAttribute("id"), section.getAttribute("name"), links));
@@ -61,8 +80,26 @@ public final class SessionReader {
         return Collections.unmodifiableList(tabs);
     }
 
+    private static void unique(Element element, java.util.Set<String> ids) throws IOException {
+        String id = element.getAttribute("id");
+        if (!id.isEmpty() && !ids.add(id)) {
+            throw new IOException("Duplicate session identifier " + id);
+        }
+    }
+
+    static void requireChildren(Element parent, String... allowed) throws IOException {
+        for (Node node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
+            if (node instanceof Element && !java.util.Arrays.asList(allowed).contains(node.getNodeName())) {
+                throw new IOException("Unexpected " + node.getNodeName() + " in " + parent.getTagName());
+            }
+            if (allowed.length > 0 && node instanceof org.w3c.dom.Text && !node.getNodeValue().trim().isEmpty()) {
+                throw new IOException("Unexpected text in " + parent.getTagName());
+            }
+        }
+    }
+
     /** Returns direct children with the requested name in document order. */
-    private static List<Element> children(Element parent, String name) {
+    static List<Element> children(Element parent, String name) {
         List<Element> matching = new ArrayList<>();
         for (Node child = parent.getFirstChild(); child != null; child = child.getNextSibling()) {
             if (child instanceof Element && name.equals(child.getNodeName())) {
@@ -83,13 +120,31 @@ public final class SessionReader {
         String id = link.getAttribute("id");
         String type = link.getAttribute("targetType");
         if (!"APP".equals(type)) {
+            requireChildren(target);
+            if (!type.matches("WEB|PATH|CMD") || target.getTextContent().trim().isEmpty()) {
+                throw new IOException("Invalid target for link " + name);
+            }
             return new Link(id, name, type, target.getTextContent(), Collections.emptyList(), null);
         }
 
+        requireChildren(target, "executable", "arg", "workingDirectory");
         List<Element> executables = children(target, "executable");
         List<Element> directories = children(target, "workingDirectory");
-        if (executables.size() != 1 || directories.size() > 1) {
+        if (executables.size() != 1 || directories.size() > 1
+                || executables.get(0).getTextContent().trim().isEmpty()) {
             throw new IOException("Expected one executable and at most one working directory for link " + name);
+        }
+        boolean first = true;
+        boolean directorySeen = false;
+        for (Node child = target.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child instanceof Element) {
+                if (directorySeen || (first && !"executable".equals(child.getNodeName()))) {
+                    throw new IOException("Unexpected APP target order for " + name);
+                }
+                first = false;
+                directorySeen = "workingDirectory".equals(child.getNodeName());
+                requireChildren((Element) child);
+            }
         }
         List<String> arguments = new ArrayList<>();
         for (Element argument : children(target, "arg")) {
