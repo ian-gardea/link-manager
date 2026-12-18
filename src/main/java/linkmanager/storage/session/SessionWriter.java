@@ -1,9 +1,7 @@
 package linkmanager.storage.session;
 
 import java.io.IOException;
-import java.io.OutputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.ByteArrayOutputStream;
 import java.util.List;
 import java.util.UUID;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -24,9 +22,9 @@ final class SessionWriter {
     private SessionWriter() {
     }
 
-    /** Writes only to a staging file. The store validates and publishes the result. */
-    static void write(Path file, List<Tab> tabs) throws IOException {
-        try (OutputStream output = Files.newOutputStream(file)) {
+    /** Stages XML in memory for validation before any disk mutation. */
+    static byte[] encode(List<Tab> tabs) throws IOException {
+        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             Document doc = DocumentBuilderFactory.newInstance().newDocumentBuilder().newDocument();
             Element root = doc.createElement("session");
             doc.appendChild(root);
@@ -47,6 +45,7 @@ final class SessionWriter {
             javax.xml.transform.Transformer serializer = TransformerFactory.newInstance().newTransformer();
             serializer.setOutputProperty(OutputKeys.INDENT, "yes");
             serializer.transform(new DOMSource(doc), new StreamResult(output));
+            return output.toByteArray();
         } catch (TransformerException | ParserConfigurationException failure) {
             throw new IOException("Could not encode session XML", failure);
         }

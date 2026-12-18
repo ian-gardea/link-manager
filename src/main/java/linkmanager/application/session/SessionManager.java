@@ -1,0 +1,135 @@
+package linkmanager.application.session;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.function.Consumer;
+import linkmanager.storage.recovery.RecoveryOwner;
+import linkmanager.storage.recovery.RecoveryStore;
+import linkmanager.storage.session.SessionStore;
+import linkmanager.storage.settings.StartupSettings;
+
+/** Coordinates owned sessions on a serialized worker. Resolve pending-edit prompts before switching. */
+public final class SessionManager implements AutoCloseable {
+    private final Path program;
+    private SessionStore active;
+    private SessionEditor editor;
+    private Path path;
+    private final RecoveryStore recovery;
+    private RecoveryOwner owner;
+    private CaptureWorker worker;
+    private volatile Consumer<String> notifications = System.err::println;
+
+    /** Use the launcher directory for settings and rollback data throughout this instance. */
+    public SessionManager(Path program) {
+        this.program = program;
+        recovery = new RecoveryStore(program);
+    }
+
+    /** Open an existing alternative and remember it only after ownership and validation succeed. */
+    public void open(Path selected) throws IOException {
+        if (!selected.isAbsolute()) {
+            throw new IOException("Select an absolute session path: " + selected);
+        }
+        if (active != null && active.owns(selected)) {
+            SessionEditor reopened = new SessionEditor(active.reload(), active::save);
+            attach(active, reopened, selected, true);
+            editor = reopened;
+            path = selected;
+            return;
+        }
+        activate(selected, false, true);
+    }
+
+    /** Keep the former owner and edits intact until candidate preparation succeeds. */
+    void activate(Path selected, boolean create, boolean remember) throws IOException {
+        SessionStore candidate = new SessionStore(program, selected, create);
+        SessionEditor next;
+        try {
+            next = new SessionEditor(candidate.initialTabs(), candidate::save);
+            attach(candidate, next, selected, remember);
+        } catch (IOException | RuntimeException | Error failure) {
+            try {
+                candidate.close();
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
+        SessionStore previous = active;
+        active = candidate;
+        editor = next;
+        path = selected;
+        if (previous != null) {
+            previous.close();
+        }
+    }
+
+    /** Keep the previous generation eligible through candidate validation and settings publication. */
+    private void attach(SessionStore store, SessionEditor next, Path selected, boolean remember)
+            throws IOException {
+        boolean first = owner == null;
+        if (first) {
+            owner = new RecoveryOwner(program);
+        }
+        CaptureWorker candidate = null;
+        try {
+            recovery.register(owner.id(), next.revision().generation, selected, store.identity(),
+                    store.contents(), next.tabs());
+            candidate = new CaptureWorker(next, recovery, message -> notifications.accept(message));
+            if (remember) {
+                StartupSettings.remember(program, selected);
+            }
+            if (worker != null) {
+                worker.discard();
+            }
+            worker = candidate;
+        } catch (IOException | RuntimeException | Error failure) {
+            try {
+                if (candidate != null) {
+                    candidate.discard();
+                }
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            if (first) {
+                try {
+                    owner.close();
+                } catch (IOException cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+                owner = null;
+            }
+            throw failure;
+        }
+    }
+
+    /** Receives recovery diagnostics on the worker. Swing subscribers must dispatch to the EDT. */
+    public void onNotification(Consumer<String> listener) {
+        notifications = listener;
+    }
+
+    /** Returns the active editor after a successful transition. */
+    public SessionEditor editor() {
+        return editor;
+    }
+
+    /** Returns the selected display path. */
+    public Path path() {
+        return path;
+    }
+
+    /** Release the active session after outstanding work completes. */
+    @Override
+    public void close() throws IOException {
+        if (active != null) {
+            worker.discard();
+            active.close();
+            owner.close();
+            worker = null;
+            owner = null;
+            active = null;
+            editor = null;
+            path = null;
+        }
+    }
+}

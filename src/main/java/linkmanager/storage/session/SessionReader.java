@@ -2,8 +2,6 @@ package linkmanager.storage.session;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -22,23 +20,8 @@ public final class SessionReader {
     private SessionReader() {
     }
 
-    /**
-     * Reads tabs and their contents in file order.
-     *
-     * @param session selected session file
-     * @return the tabs with their sections and link targets
-     * @throws IOException if the file cannot be read or parsed as version 2 session XML
-     */
-    public static List<Tab> read(Path session) throws IOException {
-        try (InputStream input = Files.newInputStream(session)) {
-            return read(input);
-        } catch (IOException failure) {
-            throw new IOException("Could not load session " + session + "\n" + failure.getMessage(), failure);
-        }
-    }
-
-    /** Applies the same secure parser settings to loaded and edited sessions. */
-    static List<Tab> read(InputStream input) throws IOException {
+    /** Decode a supplied snapshot. The caller owns and closes the stream. */
+    public static List<Tab> read(InputStream input) throws IOException {
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);

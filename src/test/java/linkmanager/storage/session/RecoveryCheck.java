@@ -1,0 +1,277 @@
+package linkmanager.storage.session;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.Statement;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import linkmanager.application.session.SessionEditor;
+import linkmanager.application.session.SessionManager;
+import linkmanager.model.Link;
+import linkmanager.model.Section;
+import linkmanager.model.Tab;
+import linkmanager.storage.ledger.RecoveryLedger;
+import linkmanager.storage.ledger.SaveLedger;
+import linkmanager.storage.recovery.RecoveryOwner;
+import linkmanager.storage.recovery.RecoveryStore;
+
+/** Windows integration trials. All sources, settings, owners and ledgers are disposable fixtures. */
+public final class RecoveryCheck {
+    private static final long LIMIT = TimeUnit.SECONDS.toNanos(10);
+
+    private static RecoveryLedger.Image latest(Path program, String generation) throws Exception {
+        RecoveryLedger ledger = new RecoveryLedger(program);
+        for (RecoveryLedger.Candidate candidate : ledger.candidates()) {
+            RecoveryLedger.Image image = ledger.read(candidate);
+            if (image != null && generation.equals(image.generation)) {
+                return image;
+            }
+        }
+        return null;
+    }
+
+    private static RecoveryLedger.Image await(Path program, SessionEditor.Revision revision,
+            long start) throws Exception {
+        do {
+            RecoveryLedger.Image result = latest(program, revision.generation);
+            if (result != null && result.revision >= revision.number) {
+                long elapsed = System.nanoTime() - start;
+                assert elapsed <= LIMIT;
+                System.out.println("Published revision " + result.revision + " in "
+                        + TimeUnit.NANOSECONDS.toMillis(elapsed) + " ms");
+                return result;
+            }
+            Thread.sleep(60);
+        } while (System.nanoTime() - start < LIMIT);
+        throw new AssertionError("Missed capture deadline");
+    }
+
+    private static List<Tab> decode(RecoveryLedger.Image image) throws IOException {
+        return SessionReader.read(new ByteArrayInputStream(image.xml));
+    }
+
+    /** Popup cancellation and rejected switches must have no durable side effects. */
+    private static void lifecycle(Path program, Path source) throws Exception {
+        byte[] original = Files.readAllBytes(source);
+        Path ini = program.resolve("link-manager.ini");
+        try (SessionManager manager = new SessionManager(program)) {
+            manager.open(source);
+            byte[] settings = Files.readAllBytes(ini);
+            SessionEditor editor = manager.editor();
+            assert editor.revision().number == 0;
+            editor.edit(tabs -> { });
+            assert editor.revision().number == 0;
+            long start = System.nanoTime();
+            editor.renameTab(0, "First & pending");
+            SessionEditor.Revision first = editor.revision();
+            RecoveryLedger.Image capture = await(program, first, start);
+            assert decode(capture).equals(first.tabs);
+            assert capture.source.equals(source.toString());
+            assert Arrays.equals(capture.base, java.security.MessageDigest.getInstance("SHA-256").digest(original));
+            assert RecoveryOwner.claimNext(program) == null;
+            try {
+                manager.open(program.resolve("absent.xml"));
+                throw new AssertionError("Opened missing file");
+            } catch (IOException expected) {
+                assert latest(program, first.generation).id.equals(capture.id);
+                assert Arrays.equals(settings, Files.readAllBytes(ini));
+            }
+            editor.undo();
+            assert editor.revision().number == 2 && !editor.hasPendingChanges();
+            long deadline = System.nanoTime() + LIMIT;
+            while (latest(program, first.generation) != null && System.nanoTime() < deadline) {
+                Thread.sleep(40);
+            }
+            assert latest(program, first.generation) == null;
+            new RecoveryLedger(program).publish(first.generation, first.number, capture.xml);
+            assert latest(program, first.generation) == null;
+            editor.renameTab(0, "Discard");
+            await(program, editor.revision(), System.nanoTime());
+            manager.open(source);
+            assert latest(program, first.generation) == null;
+            assert !manager.editor().revision().generation.equals(first.generation);
+            new RecoveryLedger(program).publish(first.generation, 99, capture.xml);
+            assert latest(program, first.generation) == null;
+        }
+        assert Arrays.equals(original, Files.readAllBytes(source));
+    }
+
+    /** A later capture must survive an earlier confirmed save and receive the new base digest. */
+    private static void saveRace(Path program, Path source) throws Exception {
+        try (SessionManager manager = new SessionManager(program)) {
+            manager.open(source);
+            SessionEditor editor = manager.editor();
+            editor.renameTab(0, "Confirmed");
+            SessionEditor.Revision confirmed = editor.revision();
+            editor.renameTab(0, "Newer");
+            RecoveryLedger.Image newer = await(program, editor.revision(), System.nanoTime());
+            editor.save(confirmed);
+            RecoveryLedger.Image retained = latest(program, confirmed.generation);
+            assert retained.id.equals(newer.id) && !Arrays.equals(retained.base, newer.base);
+            assert editor.hasPendingChanges();
+            new RecoveryLedger(program).publish(confirmed.generation, confirmed.number,
+                    SessionWriter.encode(confirmed.tabs));
+            assert latest(program, confirmed.generation).revision == 2;
+            editor.save();
+            assert latest(program, confirmed.generation) == null;
+            assert !editor.hasPendingChanges();
+            editor.undoAll();
+            assert editor.revision().number == 3 && editor.hasPendingChanges();
+            await(program, editor.revision(), System.nanoTime());
+        }
+        assert new RecoveryLedger(program).candidates().isEmpty();
+    }
+
+    /** Inject a publication failure inside SQLite, after replacement starts. */
+    private static void retry(Path program, Path source) throws Exception {
+        try (SessionManager manager = new SessionManager(program)) {
+            manager.open(source);
+            AtomicReference<String> error = new AtomicReference<>();
+            manager.onNotification(error::set);
+            SessionEditor editor = manager.editor();
+            editor.renameTab(0, "Prior");
+            RecoveryLedger.Image prior = await(program, editor.revision(), System.nanoTime());
+            try (Connection db = connection(program); Statement sql = db.createStatement()) {
+                sql.execute("CREATE TRIGGER fail_capture BEFORE INSERT ON captures BEGIN"
+                        + " SELECT RAISE(ABORT,'test publication denial'); END");
+                editor.renameTab(0, "Retry");
+                long deadline = System.nanoTime() + LIMIT;
+                while (error.get() == null && System.nanoTime() < deadline) {
+                    Thread.sleep(50);
+                }
+                assert error.get() != null;
+                assert latest(program, editor.revision().generation).id.equals(prior.id);
+                sql.execute("DROP TRIGGER fail_capture");
+            }
+            assert decode(await(program, editor.revision(), System.nanoTime())).equals(editor.tabs());
+        }
+    }
+
+    private static Connection connection(Path program) throws Exception {
+        return DriverManager.getConnection("jdbc:sqlite:" + program.resolve("link-manager-transactions.db"));
+    }
+
+    /** Terminate after a complete publication while a second capture is blocked inside SQLite. */
+    private static void child(Path program, Path source) throws Exception {
+        SessionManager manager = new SessionManager(program);
+        manager.open(source);
+        SessionEditor editor = manager.editor();
+        editor.renameTab(0, "Orphan");
+        await(program, editor.revision(), System.nanoTime());
+        try (Connection db = connection(program); Statement sql = db.createStatement()) {
+            sql.execute("BEGIN IMMEDIATE");
+            sql.execute("DELETE FROM captures");
+            Runtime.getRuntime().halt(73);
+        }
+    }
+
+    private static void orphan(Path program, Path source) throws Exception {
+        Process child = new ProcessBuilder(Paths.get(System.getProperty("java.home"), "bin", "java.exe").toString(),
+                "-ea", "-cp", System.getProperty("java.class.path"), RecoveryCheck.class.getName(),
+                program.toString(), source.toString()).inheritIO().start();
+        try {
+            assert child.waitFor(20, TimeUnit.SECONDS) && child.exitValue() == 73;
+        } finally {
+            child.destroyForcibly();
+        }
+        try (RecoveryOwner.Claim claim = RecoveryOwner.claimNext(program)) {
+            assert claim != null && decode(claim.image).get(0).name.equals("Orphan");
+            assert RecoveryOwner.claimNext(program) == null;
+        }
+        try (RecoveryOwner.Claim claim = RecoveryOwner.claimNext(program)) {
+            assert claim != null;
+            new RecoveryLedger(program).discard(claim.image.generation);
+        }
+    }
+
+    private static byte[] workload() throws Exception {
+        List<Tab> tabs = new ArrayList<>();
+        for (int t = 0; t < 20; t++) {
+            List<Section> sections = new ArrayList<>();
+            for (int s = 0; s < 5; s++) {
+                List<Link> links = new ArrayList<>();
+                String id = t + "-" + s;
+                for (int n = 0; n < 50; n++) {
+                    links.add(new Link(id + "-" + n, "Website " + n, "WEB", "https://example.org/?a=1&b=2",
+                            Collections.emptyList(), null));
+                }
+                sections.add(new Section(id, "Section " + s, links));
+            }
+            tabs.add(new Tab("tab" + t, "Tab " + t, false, "CUSTOM", sections));
+        }
+        return SessionWriter.encode(tabs);
+    }
+
+    /** Continuous editing cannot postpone the first deadline. Another instance saves concurrently. */
+    private static void continuous(Path program, Path source, Path other) throws Exception {
+        byte[] original = workload();
+        Files.write(source, original);
+        Files.write(other, original);
+        try (SessionManager a = new SessionManager(program); SessionManager b = new SessionManager(program)) {
+            a.open(source);
+            b.open(other);
+            SessionEditor editor = a.editor();
+            long start = System.nanoTime();
+            editor.renameTab(0, "Start");
+            b.editor().renameTab(0, "Other instance");
+            SessionEditor.Revision first = editor.revision();
+            int count = 0;
+            while (latest(program, first.generation) == null && System.nanoTime() - start < LIMIT) {
+                Thread.sleep(100);
+                editor.renameTab(0, "Revision " + ++count);
+            }
+            RecoveryLedger.Image image = await(program, first, start);
+            assert image.revision > first.number;
+            assert decode(image).size() == 20;
+            await(program, b.editor().revision(), start);
+            assert new RecoveryLedger(program).candidates().size() == 2;
+            assert RecoveryOwner.claimNext(program) == null;
+            SessionEditor.Revision last = editor.revision();
+            b.editor().save();
+            assert decode(await(program, last, start)).equals(last.tabs);
+            assert new RecoveryLedger(program).candidates().size() == 1;
+        }
+        assert Arrays.equals(original, Files.readAllBytes(source));
+        assert new RecoveryLedger(program).candidates().isEmpty();
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (!RecoveryCheck.class.desiredAssertionStatus()) {
+            throw new AssertionError("Run with -ea");
+        }
+        if (args.length != 0) {
+            child(Paths.get(args[0]), Paths.get(args[1]));
+            return;
+        }
+        Path root = Files.createTempDirectory("recovery checks ");
+        Path program = Files.createDirectory(root.resolve("portable app"));
+        Path source = Files.write(root.resolve("custom.xml"), DefaultSession.contents());
+        Path other = root.resolve("other.xml");
+        try {
+            lifecycle(program, source);
+            saveRace(program, source);
+            retry(program, source);
+            continuous(program, source, other);
+            orphan(program, source);
+            System.out.println("Recovery checks passed");
+        } finally {
+            for (Path directory : new Path[]{program, root}) {
+                try (java.nio.file.DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {
+                    for (Path entry : files) {
+                        Files.delete(entry);
+                    }
+                }
+                Files.delete(directory);
+            }
+        }
+    }
+}

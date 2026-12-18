@@ -1,0 +1,253 @@
+package linkmanager.storage.ledger;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.util.Arrays;
+import java.util.UUID;
+
+/**
+ * Program-local decision ledger. Each call uses a short SQLite transaction.
+ * Never hold a database transaction across session I/O or interaction with Swing.
+ */
+public final class SaveLedger {
+    public enum State { INTENT, PREPARED, RESTORING, COMMITTED, ABORTED }
+
+    /** Immutable transaction description. Image arrays belong exclusively to storage. */
+    public static final class Entry {
+        public final String id;
+        public final String identity;
+        public final String path;
+        public final String generation;
+        public final long revision;
+        public final State state;
+        public final byte[] before;
+        public final byte[] after;
+
+        private Entry(String id, String identity, String path, String generation, long revision,
+                State state, byte[] before, byte[] after) {
+            this.id = id;
+            this.identity = identity;
+            this.path = path;
+            this.generation = generation;
+            this.revision = revision;
+            this.state = state;
+            this.before = before;
+            this.after = after;
+        }
+
+        /** Only CREATE has no prior image. */
+        public boolean creation() {
+            return before == null;
+        }
+    }
+
+    private final Path database;
+    private final String path;
+    private final String generation = UUID.randomUUID().toString();
+    private long revision;
+
+    /** Use a logical path for the portable default so it can move with its program directory. */
+    public SaveLedger(Path program, Path session) {
+        database = program.resolve("link-manager-transactions.db");
+        path = session.equals(program.resolve("session.xml")) ? "default" : session.normalize().toString();
+    }
+
+    private interface Work<T> {
+        T run(Connection connection) throws SQLException, IOException;
+    }
+
+    private static String scalar(Statement statement, String sql) throws SQLException {
+        try (ResultSet result = statement.executeQuery(sql)) {
+            if (!result.next()) {
+                throw new SQLException("Missing SQLite configuration result");
+            }
+            return result.getString(1);
+        }
+    }
+
+    /** Initialize schema atomically. Validate durable settings on every connection. */
+    private <T> T execute(Work<T> work) throws IOException {
+        try {
+            Class.forName("org.sqlite.JDBC");
+            try (Connection db = DriverManager.getConnection("jdbc:sqlite:" + database);
+                    Statement statement = db.createStatement()) {
+                statement.execute("PRAGMA busy_timeout=2000");
+                statement.execute("PRAGMA synchronous=EXTRA");
+                if (!"delete".equalsIgnoreCase(scalar(statement, "PRAGMA journal_mode=DELETE"))
+                        || !"3".equals(scalar(statement, "PRAGMA synchronous"))) {
+                    throw new IOException("Cannot establish durable SQLite settings for " + database);
+                }
+                db.setAutoCommit(false);
+                try {
+                    String version = scalar(statement, "PRAGMA user_version");
+                    if ("0".equals(version)) {
+                        statement.execute("CREATE TABLE saves (id TEXT PRIMARY KEY, identity TEXT UNIQUE,"
+                                + " path TEXT UNIQUE COLLATE NOCASE, generation TEXT, revision INTEGER,"
+                                + " state TEXT, prior BLOB, proposed BLOB NOT NULL, priorHash BLOB,"
+                                + " proposedHash BLOB NOT NULL, metadataHash BLOB NOT NULL)");
+                        statement.execute("CREATE TABLE interrupted (id TEXT PRIMARY KEY, identity TEXT,"
+                                + " path TEXT, generation TEXT, revision INTEGER, snapshot BLOB, digest BLOB)");
+                        statement.execute("PRAGMA user_version=1");
+                    } else if (!"1".equals(version)) {
+                        throw new IOException("Unsupported transaction ledger version " + version);
+                    }
+                    T result = work.run(db);
+                    db.commit();
+                    return result;
+                } catch (IOException | SQLException | RuntimeException failure) {
+                    try {
+                        db.rollback();
+                    } catch (SQLException rollback) {
+                        failure.addSuppressed(rollback);
+                    }
+                    throw failure;
+                }
+            }
+        } catch (ClassNotFoundException | SQLException | LinkageError failure) {
+            throw new IOException("Cannot verify transaction ledger " + database + ". " + failure, failure);
+        }
+    }
+
+    /** A first open of an existing session need not initialize a writable database. */
+    public boolean exists() throws IOException {
+        try {
+            java.nio.file.Files.readAttributes(database, java.nio.file.attribute.BasicFileAttributes.class);
+            return true;
+        } catch (java.nio.file.NoSuchFileException absent) {
+            if (!java.nio.file.Files.isDirectory(database.getParent())) {
+                throw new IOException("Program directory unavailable: " + database.getParent(), absent);
+            }
+            return false;
+        }
+    }
+
+    /** Refuse conflicting records and validate metadata and both payloads before use. */
+    public Entry find(String identity) throws IOException {
+        if (!exists()) {
+            return null;
+        }
+        return execute(db -> {
+            try (PreparedStatement query = db.prepareStatement(
+                    "SELECT * FROM saves WHERE identity=? OR path=?")) {
+                query.setString(1, identity);
+                query.setString(2, path);
+                try (ResultSet rows = query.executeQuery()) {
+                    if (!rows.next()) {
+                        return null;
+                    }
+                    Entry entry;
+                    try {
+                        entry = new Entry(rows.getString("id"), rows.getString("identity"),
+                                rows.getString("path"), rows.getString("generation"), rows.getLong("revision"),
+                                State.valueOf(rows.getString("state")), rows.getBytes("prior"),
+                                rows.getBytes("proposed"));
+                    } catch (IllegalArgumentException | NullPointerException corrupt) {
+                        throw new IOException("Invalid transaction state in " + database, corrupt);
+                    }
+                    if (entry.after == null || !Arrays.equals(hash(entry.before), rows.getBytes("priorHash"))
+                            || !Arrays.equals(hash(entry.after), rows.getBytes("proposedHash"))
+                            || !Arrays.equals(metadata(entry), rows.getBytes("metadataHash")) || rows.next()) {
+                        throw new IOException("Damaged or conflicting transaction in " + database);
+                    }
+                    return entry;
+                }
+            }
+        });
+    }
+
+    /** Persist complete images before opening a new destination or mutating an owned one. */
+    public Entry begin(String identity, byte[] prior, byte[] proposed) throws IOException {
+        Entry entry = new Entry(UUID.randomUUID().toString(), identity, path, generation, ++revision,
+                prior == null ? State.INTENT : State.PREPARED, prior, proposed);
+        return execute(db -> {
+            try (PreparedStatement insert = db.prepareStatement(
+                    "INSERT INTO saves VALUES(?,?,?,?,?,?,?,?,?,?,?)")) {
+                insert.setString(1, entry.id);
+                insert.setString(2, identity);
+                insert.setString(3, path);
+                insert.setString(4, generation);
+                insert.setLong(5, revision);
+                insert.setString(6, entry.state.name());
+                insert.setBytes(7, prior);
+                insert.setBytes(8, proposed);
+                insert.setBytes(9, hash(prior));
+                insert.setBytes(10, hash(proposed));
+                insert.setBytes(11, metadata(entry));
+                insert.executeUpdate();
+                return entry;
+            }
+        });
+    }
+
+    /** Compare and advance one decision. Publish a restart candidate atomically with rollback. */
+    public Entry transition(Entry old, String identity, State state, boolean capture) throws IOException {
+        Entry next = new Entry(old.id, identity, old.path, old.generation, old.revision,
+                state, old.before, old.after);
+        return execute(db -> {
+            try (PreparedStatement update = db.prepareStatement(
+                    "UPDATE saves SET identity=?, state=?, metadataHash=? WHERE id=? AND metadataHash=?")) {
+                update.setString(1, identity);
+                update.setString(2, state.name());
+                update.setBytes(3, metadata(next));
+                update.setString(4, old.id);
+                update.setBytes(5, metadata(old));
+                requireOne(update);
+            }
+            if (capture) {
+                try (PreparedStatement insert = db.prepareStatement(
+                        "INSERT INTO interrupted SELECT id,identity,path,generation,revision,proposed,"
+                                + "proposedHash FROM saves WHERE id=?")) {
+                    insert.setString(1, old.id);
+                    requireOne(insert);
+                }
+            }
+            return next;
+        });
+    }
+
+    /** Reclaim only a verified terminal decision or a known unsuccessful exclusive create. */
+    public void forget(Entry entry) throws IOException {
+        if (entry.state == State.PREPARED || entry.state == State.RESTORING) {
+            throw new IOException("Refusing to remove unresolved transaction " + entry.id);
+        }
+        execute(db -> {
+            try (PreparedStatement delete = db.prepareStatement(
+                    "DELETE FROM saves WHERE id=? AND metadataHash=?")) {
+                delete.setString(1, entry.id);
+                delete.setBytes(2, metadata(entry));
+                requireOne(delete);
+                return null;
+            }
+        });
+    }
+
+    private static void requireOne(PreparedStatement operation) throws SQLException {
+        if (operation.executeUpdate() != 1) {
+            throw new SQLException("Transaction changed or missing. Preserve the ledger.");
+        }
+    }
+
+    private static byte[] metadata(Entry entry) {
+        String fields = String.join("\0", entry.id, entry.identity, entry.path, entry.generation,
+                Long.toString(entry.revision), entry.state.name(),
+                Integer.toString(entry.before == null ? -1 : entry.before.length),
+                Integer.toString(entry.after.length));
+        return hash(fields.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    private static byte[] hash(byte[] data) {
+        try {
+            return data == null ? null : MessageDigest.getInstance("SHA-256").digest(data);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new AssertionError(impossible);
+        }
+    }
+}

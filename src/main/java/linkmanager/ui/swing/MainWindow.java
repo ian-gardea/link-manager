@@ -26,6 +26,7 @@ import javax.swing.KeyStroke;
 import javax.swing.SwingWorker;
 import linkmanager.model.Tab;
 import linkmanager.application.session.SessionEditor;
+import linkmanager.application.session.SessionManager;
 
 /** Displays the session, its menu commands, and the read-only notification pane. */
 public final class MainWindow extends JFrame {
@@ -36,17 +37,19 @@ public final class MainWindow extends JFrame {
     private final List<JList<SessionRow>> linkLists = new ArrayList<>();
     private List<Tab> displayed;
     private boolean saving;
+    private final SessionManager manager;
 
     /**
      * Builds and centers the initial window with the loaded session tabs.
      * Call on the Swing event dispatch thread. The caller controls when the window is shown.
      *
-     * @param session the resolved startup session path shown in the notification pane
-     * @param editor the active editing session
+     * @param manager owned startup session, released when the window exits
      */
-    public MainWindow(Path session, SessionEditor editor) {
+    public MainWindow(SessionManager manager) {
         super("Link Manager");
-        this.editor = editor;
+        this.manager = manager;
+        Path session = manager.path();
+        this.editor = manager.editor();
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
             @Override
@@ -164,12 +167,30 @@ public final class MainWindow extends JFrame {
         }
     }
 
+    /** Release on a worker before disposing the last window. */
+    private void release() {
+        saving = true;
+        setEnabled(false);
+        new Thread(() -> {
+            try {
+                manager.close();
+                javax.swing.SwingUtilities.invokeLater(this::dispose);
+            } catch (java.io.IOException failure) {
+                javax.swing.SwingUtilities.invokeLater(() -> {
+                    saving = false;
+                    setEnabled(true);
+                    JOptionPane.showMessageDialog(this, failure.getMessage());
+                });
+            }
+        }, "session-close").start();
+    }
+
     private void exit() {
         if (saving) {
             return;
         }
         if (!editor.hasPendingChanges()) {
-            dispose();
+            release();
         } else {
             save(true);
         }
@@ -184,18 +205,19 @@ public final class MainWindow extends JFrame {
         int choice = JOptionPane.showOptionDialog(this, "Save changes to the session file?",
                 "Link Manager", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[0]);
         if (closing && choice == 1) {
-            dispose();
+            release();
         }
         if (choice != 0) {
             return;
         }
 
+        List<Tab> confirmed = editor.tabs();
         saving = true;
-        setEnabled(false);
+        setEnabled(!closing);
         new SwingWorker<Void, Void>() {
             @Override
             protected Void doInBackground() throws Exception {
-                editor.save();
+                editor.save(confirmed);
                 return null;
             }
 
@@ -207,7 +229,7 @@ public final class MainWindow extends JFrame {
                     get();
                     notifications.append("\nSession saved.");
                     if (closing) {
-                        dispose();
+                        release();
                     }
                 } catch (ExecutionException failure) {
                     JOptionPane.showMessageDialog(MainWindow.this, failure.getCause().getMessage(),

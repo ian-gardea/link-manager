@@ -2,24 +2,48 @@ package linkmanager.storage.session;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Arrays;
 import java.util.List;
 import linkmanager.model.Tab;
+import linkmanager.platform.windows.SessionFileLock;
 
-/** Owns the file and last known bytes for one open session. */
-public final class SessionStore {
+/** Owns one continuously locked session. Run all storage operations off the event thread. */
+public final class SessionStore implements AutoCloseable {
     private final Path path;
+    private final SessionFileLock file;
+    private final SessionTransaction transaction;
     private final List<Tab> initial;
     private byte[] saved;
 
-    /** Reads a consistent opening snapshot. Call off the Swing thread. */
-    public SessionStore(Path session) throws IOException {
-        path = session.toRealPath();
-        saved = Files.readAllBytes(path);
-        initial = decode(saved);
+    /** Acquire before parsing. Exclusive creation is reserved for the local default. */
+    public SessionStore(Path program, Path path, boolean create) throws IOException {
+        this(program, path, create, boundary -> { });
+    }
+
+    /** Allow the integration harness to stop the real protocol at a deterministic boundary. */
+    SessionStore(Path program, Path path, boolean create, SessionFileLock.WriteProbe probe) throws IOException {
+        this.path = path;
+        if (create && !path.equals(program.resolve("session.xml"))) {
+            throw new IOException("Only the local default can be initialized.");
+        }
+        transaction = new SessionTransaction(program, path, probe);
+        byte[] blank = create ? DefaultSession.contents() : null;
+        if (create) {
+            decode(blank);
+        }
+        file = transaction.acquire(blank);
+        try {
+            saved = file.read();
+            initial = decode(saved);
+        } catch (IOException | RuntimeException | Error failure) {
+            try {
+                close();
+            } catch (IOException cleanup) {
+                failure.addSuppressed(cleanup);
+            }
+            throw failure;
+        }
     }
 
     private List<Tab> decode(byte[] bytes) throws IOException {
@@ -30,27 +54,44 @@ public final class SessionStore {
         }
     }
 
+    /** Identify an active alias without opening its contents. */
+    public synchronized boolean owns(Path candidate) throws IOException {
+        return file.matches(candidate);
+    }
+
+    /** Reload for a confirmed reopen of this same owned object. */
+    public synchronized List<Tab> reload() throws IOException {
+        transaction.reconcile(false);
+        byte[] contents = file.read();
+        if (!Arrays.equals(saved, contents)) {
+            throw new IOException(path + ": unexpected changes to owned session.");
+        }
+        return decode(contents);
+    }
+
     /** Returns the immutable opening snapshot, independent of later saves. */
     public List<Tab> initialTabs() {
         return initial;
     }
 
-    /** Verifies the staged snapshot before atomic replacement. A failed save can be retried. */
+    /** Reads a fresh copy through the owned handle for integrity checks. */
+    public synchronized byte[] contents() throws IOException {
+        return file.read();
+    }
+
+    /** Validate and journal before mutation. Never advance the baseline on failure. */
     public synchronized void save(List<Tab> tabs) throws IOException {
-        Path temp = Files.createTempFile(path.getParent(), "session-", ".tmp");
-        try {
-            SessionWriter.write(temp, tabs);
-            byte[] next = Files.readAllBytes(temp);
-            if (!tabs.equals(decode(next))) {
-                throw new IOException("The session could not be saved without changing its contents.");
-            }
-            if (!Arrays.equals(saved, Files.readAllBytes(path))) {
-                throw new IOException("Session changed on disk. Close and reopen before editing.");
-            }
-            Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            saved = next;
-        } finally {
-            Files.deleteIfExists(temp);
+        byte[] next = SessionWriter.encode(tabs);
+        if (!tabs.equals(decode(next))) {
+            throw new IOException("The session could not be saved without changing its contents.");
         }
+        transaction.save(saved, next);
+        saved = next;
+    }
+
+    /** Release after the final save or when abandoning a candidate. */
+    @Override
+    public synchronized void close() throws IOException {
+        file.close();
     }
 }

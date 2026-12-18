@@ -16,23 +16,29 @@ import java.util.function.UnaryOperator;
 import linkmanager.model.Link;
 import linkmanager.model.Section;
 import linkmanager.model.Tab;
-import linkmanager.storage.session.SessionStore;
 
 /**
  * Owns immutable session revisions. Edit and observe on the UI thread.
  * Only save runs on a worker, using a snapshot independent of ongoing edits.
  */
 public final class SessionEditor {
-    private final SessionStore store;
+    /** Persist exactly the confirmed revision or throw without advancing the baseline. */
+    @FunctionalInterface
+    public interface SaveAction {
+        void save(List<Tab> snapshot) throws IOException;
+    }
+
+    private final SaveAction persistence;
+    private final List<Tab> opening;
     private final Deque<List<Tab>> history = new ArrayDeque<>();
     private final List<Runnable> listeners = new ArrayList<>();
     private volatile List<Tab> current;
     private volatile List<Tab> saved;
 
     /** Starts clean at the opening snapshot. */
-    public SessionEditor(SessionStore store) {
-        this.store = store;
-        current = saved = store.initialTabs();
+    public SessionEditor(List<Tab> tabs, SaveAction persistence) {
+        this.persistence = persistence;
+        current = saved = opening = Collections.unmodifiableList(new ArrayList<>(tabs));
     }
 
     /** Returns an immutable snapshot in manual order. */
@@ -83,14 +89,18 @@ public final class SessionEditor {
     /** Restores the opening snapshot without changing the saved baseline. */
     public void undoAll() {
         history.clear();
-        publish(store.initialTabs());
+        publish(opening);
     }
 
     /** Advances the baseline only after successful persistence. Throws IOException on failure. */
     public synchronized void save() throws IOException {
-        List<Tab> snapshot = current;
+        save(current);
+    }
+
+    /** Persist a snapshot frozen on the UI thread. Later edits remain pending. */
+    public synchronized void save(List<Tab> snapshot) throws IOException {
         if (!snapshot.equals(saved)) {
-            store.save(snapshot);
+            persistence.save(snapshot);
             saved = snapshot;
         }
     }

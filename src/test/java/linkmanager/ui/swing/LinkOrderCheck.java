@@ -19,7 +19,8 @@ import linkmanager.storage.session.SessionReader;
 /** Standalone regression check. Run with java -ea using the main and test classes. */
 public final class LinkOrderCheck {
     public static void main(String[] args) throws Exception {
-        Path file = Files.createTempFile("order", ".xml");
+        Path program = Files.createTempDirectory("link-order");
+        Path file = program.resolve("order.xml");
         try {
             String xml = "<session version='2'><tab sort='NAME'><section name='First'>"
                     + "<link id='c' name='C' targetType='WEB'><target>a&amp;b</target></link>"
@@ -29,72 +30,73 @@ public final class LinkOrderCheck {
                     + "</section><section name='Empty'/></tab><tab name='Other'/></session>";
             byte[] original = xml.getBytes(StandardCharsets.UTF_8);
             Files.write(file, original);
-            SessionStore store = new SessionStore(file);
-            SessionEditor editor = new SessionEditor(store);
-            SwingUtilities.invokeAndWait(() -> {
-                JList<SessionRow> list = new JList<>(SessionRow.rows(editor.tabs().get(0)));
-                LinkDragHandler handler = new LinkDragHandler(list, editor, 0);
-                editor.onChange(() -> {
-                    if (SwingUtilities.isEventDispatchThread()) {
-                        list.setModel(SessionRow.rows(editor.tabs().get(0)));
-                    }
+            try (SessionStore store = new SessionStore(file.getParent(), file, false)) {
+                SessionEditor editor = new SessionEditor(store.initialTabs(), store::save);
+                SwingUtilities.invokeAndWait(() -> {
+                    JList<SessionRow> list = new JList<>(SessionRow.rows(editor.tabs().get(0)));
+                    LinkDragHandler handler = new LinkDragHandler(list, editor, 0);
+                    editor.onChange(() -> {
+                        if (SwingUtilities.isEventDispatchThread()) {
+                            list.setModel(SessionRow.rows(editor.tabs().get(0)));
+                        }
+                    });
+                    list.setSelectedIndex(1);
+                    assert list.getSelectedValue().link.id.equals("a");
+                    assert !handler.move(list.getSelectedValuesList(), 2);
+                    assert handler.move(list.getSelectedValuesList(), 4);
+                    assert editor.tabs().get(0).sort.equals("CUSTOM");
+                    assert list.getSelectedIndex() == 3;
+                    assert list.getSelectedValue().link.id.equals("a");
                 });
-                list.setSelectedIndex(1);
-                assert list.getSelectedValue().link.id.equals("a");
-                assert !handler.move(list.getSelectedValuesList(), 2);
-                assert handler.move(list.getSelectedValuesList(), 4);
-                assert editor.tabs().get(0).sort.equals("CUSTOM");
-                assert list.getSelectedIndex() == 3;
-                assert list.getSelectedValue().link.id.equals("a");
-            });
-            assert Arrays.equals(original, Files.readAllBytes(file));
-            editor.save();
-            Tab ordered = SessionReader.read(file).get(0);
-            assert ordered.sort.equals("CUSTOM");
-            assert ordered.sections.get(0).links.get(0).id.equals("b");
-            assert ordered.sections.get(0).links.get(1).id.equals("c");
-            assert ordered.sections.get(0).links.get(2).id.equals("a");
-            SwingUtilities.invokeAndWait(() -> {
-                JList<SessionRow> list = new JList<>(SessionRow.rows(editor.tabs().get(0)));
-                LinkDragHandler handler = new LinkDragHandler(list, editor, 0);
-                list.setSelectedIndices(new int[]{1, 3});
-                assert handler.move(list.getSelectedValuesList(), 5);
-            });
-            editor.save();
-            List<Tab> reopened = SessionReader.read(file);
-            assert reopened.get(1).name.equals("Other");
-            assert reopened.get(0).sections.get(0).links.get(0).target.equals("a&b");
-            List<Link> moved = reopened.get(0).sections.get(1).links;
-            assert moved.size() == 2 && moved.get(1).id.equals("a");
-            assert moved.get(0).arguments.equals(Arrays.asList("", "two words"));
-            assert moved.get(0).workingDirectory.equals("dir");
-            assert !editor.hasPendingChanges();
-            editor.undoAll();
-            assert editor.hasPendingChanges();
-            editor.save();
-            assert SessionReader.read(file).get(0).sections.get(1).links.isEmpty();
-            checkEdits(editor, file);
-            byte[] baseline = Files.readAllBytes(file);
-            editor.renameTab(0, "Pending");
-            Files.write(file, original);
-            try {
+                assert Arrays.equals(original, store.contents());
                 editor.save();
-                throw new AssertionError("Overwrote external changes");
-            } catch (IOException expected) {
+                Tab ordered = SessionReader.read(new java.io.ByteArrayInputStream(store.contents())).get(0);
+                assert ordered.sort.equals("CUSTOM");
+                assert ordered.sections.get(0).links.get(0).id.equals("b");
+                assert ordered.sections.get(0).links.get(1).id.equals("c");
+                assert ordered.sections.get(0).links.get(2).id.equals("a");
+                SwingUtilities.invokeAndWait(() -> {
+                    JList<SessionRow> list = new JList<>(SessionRow.rows(editor.tabs().get(0)));
+                    LinkDragHandler handler = new LinkDragHandler(list, editor, 0);
+                    list.setSelectedIndices(new int[]{1, 3});
+                    assert handler.move(list.getSelectedValuesList(), 5);
+                });
+                editor.save();
+                List<Tab> reopened = SessionReader.read(new java.io.ByteArrayInputStream(store.contents()));
+                assert reopened.get(1).name.equals("Other");
+                assert reopened.get(0).sections.get(0).links.get(0).target.equals("a&b");
+                List<Link> moved = reopened.get(0).sections.get(1).links;
+                assert moved.size() == 2 && moved.get(1).id.equals("a");
+                assert moved.get(0).arguments.equals(Arrays.asList("", "two words"));
+                assert moved.get(0).workingDirectory.equals("dir");
+                assert !editor.hasPendingChanges();
+                editor.undoAll();
                 assert editor.hasPendingChanges();
-                assert Arrays.equals(original, Files.readAllBytes(file));
+                editor.save();
+                assert SessionReader.read(new java.io.ByteArrayInputStream(store.contents())).get(0).sections.get(1).links.isEmpty();
+                checkEdits(editor, store);
+                byte[] baseline = store.contents();
+                editor.renameTab(0, "Pending");
+                try {
+                    Files.write(file, original);
+                    throw new AssertionError("Allowed external changes");
+                } catch (IOException expected) {
+                    assert editor.hasPendingChanges();
+                    assert Arrays.equals(baseline, store.contents());
+                }
+                editor.save();
+                assert !editor.hasPendingChanges();
+                assert SessionReader.read(new java.io.ByteArrayInputStream(store.contents())).get(0).name.equals("Pending");
             }
-            Files.write(file, baseline);
-            editor.save();
-            assert !editor.hasPendingChanges();
-            assert SessionReader.read(file).get(0).name.equals("Pending");
         } finally {
             Files.deleteIfExists(file);
+            Files.deleteIfExists(program.resolve("link-manager-transactions.db"));
+            Files.delete(program);
         }
     }
 
     /** Exercises mixed revisions and verifies that undo crosses the last successful save. */
-    private static void checkEdits(SessionEditor editor, Path file) throws IOException {
+    private static void checkEdits(SessionEditor editor, SessionStore store) throws IOException {
         int[] changes = {0};
         editor.onChange(() -> changes[0]++);
         Section first = editor.tabs().get(0).sections.get(0);
@@ -117,7 +119,7 @@ public final class LinkOrderCheck {
         editor.renameTab(0, "Edited");
         editor.save();
         assert !editor.hasPendingChanges();
-        assert SessionReader.read(file).equals(editor.tabs());
+        assert SessionReader.read(new java.io.ByteArrayInputStream(store.contents())).equals(editor.tabs());
         Tab tab = editor.tabs().get(0);
         assert tab.sections.get(0).links.size() == 1;
         assert tab.sections.get(0).links.get(0).name.equals("Renamed & edited");
@@ -129,10 +131,10 @@ public final class LinkOrderCheck {
         assert !editor.hasPendingChanges();
         editor.edit(tabs -> tabs.remove(1));
         editor.save();
-        assert SessionReader.read(file).size() == 1;
+        assert SessionReader.read(new java.io.ByteArrayInputStream(store.contents())).size() == 1;
         editor.undoAll();
         assert !editor.canUndo() && editor.hasPendingChanges();
         editor.save();
-        assert SessionReader.read(file).size() == 2;
+        assert SessionReader.read(new java.io.ByteArrayInputStream(store.contents())).size() == 2;
     }
 }

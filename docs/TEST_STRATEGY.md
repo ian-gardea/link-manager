@@ -4,6 +4,26 @@ Use the [functional requirements](FUNCTIONAL_REQUIREMENTS.md) for expected behav
 
 ## First prototype
 
+### Phase 1 checks
+
+From the repository root in PowerShell, set JAVA_HOME to the Java 8 JDK. These are standalone assertion harnesses. Maven test compilation alone does not execute them. Use the actual local repository path if Maven is configured to use another location.
+
+```powershell
+.\mvnw.cmd test-compile
+if ($LASTEXITCODE) { throw "Build failed" }
+$java = Join-Path $env:JAVA_HOME 'bin\java.exe'
+$jna = Join-Path $HOME '.m2\repository\net\java\dev\jna\jna\5.18.1\jna-5.18.1.jar'
+$cp = "target\classes;target\test-classes;$jna"
+& $java -ea -cp $cp linkmanager.ui.swing.LinkOrderCheck
+if ($LASTEXITCODE) { throw "Editing regression" }
+& $java -ea -cp $cp linkmanager.storage.session.OwnershipCheck
+if ($LASTEXITCODE) { throw "Ownership regression" }
+```
+
+Initial passing environment was Windows build 26300, amd64 Java 1.8.0_101-b13, JNA 5.18.1 and local NTFS. Use an isolated writable temporary directory that allows hard links and child JVMs. The parent exercises competing opens, mapping via a new channel, deletion, rename and atomic replacement around a child save. It also kills the owner after a simulated partial overwrite and a complete undecided write. Reopening via a hard link must restore the exact original. Windows may need a short interval to release a killed process's file objects. Additional cases cover pending edits, failed switches, pre-existing readers and writers, custom paths, startup prompts through scripted answers, broken rollback data, denied staging, successful retries and independent sessions.
+
+Repeat with the packaged UI and native picker, existing mapped views, alternate drives, removable media, junctions, symlinks, synced directories, redirected paths and two SMB clients. Test parent renames and disconnects. Repeat on each target Windows version and architecture. Inject actual short writes, failed flushes, interrupted restoration and power loss separately. Process termination alone cannot establish media durability.
+
 On Windows 11 x64 with Java 8u101 (`1.8.0_101-b13`), build a two-process console harness against synthetic session files on local storage. Probe JNA in `platform.windows` with a read/write `CreateFileW` handle and share mode zero. Hold that actual file handle through write, truncate, flush and readback. From a second process, test pre-existing content handles, competing reads and writes, mapped access, rename and replacement, including through aliases. Verify that access resumes after release or process termination.
 
 Extend the harness in `storage.session` to stage exact prior bytes in a program-local ledger before mutation. Probe SQLite JDBC behind the internal `storage.ledger` contract. Inject denial before mutation, short writes, failures during flush and rollback, and termination immediately before and after durable commit. Verify byte equality, identity, restart outcome and recovery eligibility. Repeat from a second portable origin with the original ledger unavailable, including a complete uncommitted XML image. Record which states that origin can actually detect. Keep native and ledger types inside their adapters so either candidate can be replaced independently.
