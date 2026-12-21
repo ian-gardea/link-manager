@@ -7,17 +7,19 @@ import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import linkmanager.SessionServices;
 import linkmanager.application.session.SessionEditor;
 import linkmanager.application.session.SessionLifecycle;
 import linkmanager.application.session.SessionManager;
+import linkmanager.storage.ledger.RecoveryLedger;
 import linkmanager.storage.recovery.RecoveryOwner;
 import linkmanager.storage.recovery.RecoveryStore;
-import linkmanager.storage.ledger.RecoveryLedger;
 import linkmanager.storage.settings.StartupSettings;
+import linkmanager.storage.xml.DefaultSessionFactory;
 import static linkmanager.application.session.SessionLifecycle.Action.*;
+import static linkmanager.application.session.SessionLifecycle.Decision.CANCEL;
 import static linkmanager.application.session.SessionLifecycle.Decision.CLEAN;
 import static linkmanager.application.session.SessionLifecycle.Decision.DISCARD;
-import static linkmanager.application.session.SessionLifecycle.Decision.CANCEL;
 
 /** Scripted runtime prompts with actual exclusive files and program-local decisions. */
 public final class LifecycleCheck {
@@ -31,7 +33,7 @@ public final class LifecycleCheck {
     };
 
     private LifecycleCheck(Path program) {
-        manager = new SessionManager(program);
+        manager = SessionServices.manager(program);
     }
 
     private boolean run(SessionLifecycle.Action action, SessionLifecycle.Decision decision,

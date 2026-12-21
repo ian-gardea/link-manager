@@ -1,6 +1,7 @@
 package linkmanager.application.session;
 
 import linkmanager.model.Link;
+import linkmanager.model.target.ApplicationTarget;
 
 /** Validates user input without accessing link targets. */
 public final class SessionValidator {
@@ -26,25 +27,23 @@ public final class SessionValidator {
     /** Check syntax only, without resolving or probing the destination. */
     public static Link validate(Link link) {
         name(link.name);
-        String target = name(link.target);
-        if (!"APP".equals(link.targetType) && (!link.arguments.isEmpty() || link.workingDirectory != null)) {
-            throw new IllegalArgumentException("Only applications have arguments and a working directory.");
-        }
-        switch (link.targetType) {
-            case "WEB":
+        String target = name(link.target.value);
+        switch (link.target.kind) {
+            case WEB:
                 java.net.URI uri = java.net.URI.create(target);
                 if (uri.getHost() == null || !("http".equalsIgnoreCase(uri.getScheme())
                         || "https".equalsIgnoreCase(uri.getScheme())) || uri.getPort() > 65535) {
                     throw new IllegalArgumentException("Enter an HTTP or HTTPS address with a host.");
                 }
                 break;
-            case "APP":
-                link.arguments.forEach(SessionValidator::literal);
-                if (link.workingDirectory != null) java.nio.file.Paths.get(name(link.workingDirectory));
+            case APP:
+                ApplicationTarget app = (ApplicationTarget) link.target;
+                app.arguments.forEach(SessionValidator::literal);
+                if (app.workingDirectory != null) java.nio.file.Paths.get(name(app.workingDirectory));
                 java.nio.file.Paths.get(target);
                 break;
-            case "PATH": java.nio.file.Paths.get(target); break;
-            case "CMD": break;
+            case PATH: java.nio.file.Paths.get(target); break;
+            case CMD: break;
             default: throw new IllegalArgumentException("Unknown target type.");
         }
         return link;

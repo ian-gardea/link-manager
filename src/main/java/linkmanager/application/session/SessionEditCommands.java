@@ -4,6 +4,7 @@ import java.util.*;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
 import linkmanager.model.*;
+import linkmanager.model.target.LinkTarget;
 
 /** Tab, section and link operations on a captured revision. Each command publishes at most once. */
 public final class SessionEditCommands {
@@ -220,15 +221,13 @@ public final class SessionEditCommands {
     /** Renames a link without changing any target fields. */
     public void renameLink(Section section, Link link, String name) {
         updateLink(section, link, "Link " + link.name + " renamed to " + name,
-                old -> new Link(old.id, SessionValidator.name(name), old.targetType, old.target,
-                old.arguments, old.workingDirectory));
+                old -> new Link(old.id, SessionValidator.name(name), old.target));
     }
 
     /** Replaces all target fields, including APP arguments and the optional working directory. */
-    public void updateLinkTarget(Section section, Link link, String type, String target,
-            List<String> arguments, String directory) {
+    public void updateLinkTarget(Section section, Link link, LinkTarget target) {
         updateLink(section, link, "Target updated for link " + link.name, old -> SessionValidator.validate(
-                new Link(old.id, old.name, type, target, arguments, directory)));
+                new Link(old.id, old.name, target)));
     }
 
     /** Removes a selection spanning multiple sections in one revision. */
@@ -239,19 +238,6 @@ public final class SessionEditCommands {
             sections.add(links.removeAll(selection) ? section.withLinks(links) : section);
         }
         apply(linkLabel(selection) + " deleted", tabs -> tabs.set(index, tab.withSections(sections)));
-    }
-
-    /** Derives display order without changing the saved manual sequence. */
-    public static List<Link> visibleLinks(Tab tab, Section section) {
-        List<Link> links = new ArrayList<>(section.links);
-        Comparator<Link> name = Comparator.comparing(link -> link.name, String.CASE_INSENSITIVE_ORDER);
-        if ("NAME".equals(tab.sort)) {
-            links.sort(name);
-        } else if ("TYPE".equals(tab.sort)) {
-            List<String> types = Arrays.asList("PATH", "WEB", "APP", "CMD");
-            links.sort(Comparator.comparingInt((Link link) -> types.indexOf(link.targetType)).thenComparing(name));
-        }
-        return links;
     }
 
     /** Moves links in visible selection order after the anchor, or first if the anchor is null. */
@@ -274,7 +260,7 @@ public final class SessionEditCommands {
         for (Section section : tab.sections) {
             List<Link> links = new ArrayList<>(section.links);
             if (section == destination) {
-                List<Link> before = within ? visibleLinks(tab, section) : section.links;
+                List<Link> before = within ? LinkProjection.visibleLinks(tab, section) : section.links;
                 int gap = anchor == null ? 0 : before.indexOf(anchor) + 1;
                 links.clear();
                 links.addAll(before.subList(0, gap));

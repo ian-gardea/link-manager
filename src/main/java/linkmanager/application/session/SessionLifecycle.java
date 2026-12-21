@@ -2,7 +2,7 @@ package linkmanager.application.session;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.function.Consumer;
+import linkmanager.application.port.OperationEvents;
 
 /** Serialized File requests. Freeze a revision on the UI thread before asking for authorization. */
 public final class SessionLifecycle {
@@ -14,7 +14,7 @@ public final class SessionLifecycle {
     /** Execute once off the UI thread. False means canceled. A completed save survives a later failure.
      * Gate editing for transitions and serialize all calls for this manager. */
     public static boolean run(SessionManager manager, Action action, SessionEditor.Revision revision,
-            Decision decision, SessionStartup.Prompts prompts, Consumer<String> status) throws IOException {
+            Decision decision, SessionStartup.Prompts prompts, OperationEvents status) throws IOException {
         if (decision == Decision.CANCEL) {
             return false;
         }
@@ -25,16 +25,16 @@ public final class SessionLifecycle {
             throw new IOException("Session changed. Try the command again.");
         }
         if (decision == Decision.SAVE) {
-            status.accept("Saving " + manager.path());
+            status.publish("Saving " + manager.path());
             editor.save(revision);
-            status.accept("Session saved.");
+            status.publish("Session saved.");
             if (manager.saveWarning() != null) {
                 prompts.error(manager.saveWarning());
             }
         }
         if (action == Action.SAVE) {
             if (decision == Decision.CLEAN) {
-                status.accept("No changes to save.");
+                status.publish("No changes to save.");
             }
             return decision != Decision.DISCARD;
         }
@@ -47,7 +47,7 @@ public final class SessionLifecycle {
         if (selected == null) {
             return false;
         }
-        status.accept((create ? "Creating " : "Opening ") + selected);
+        status.publish((create ? "Creating " : "Opening ") + selected);
         try {
             return create ? manager.create(selected, null, prompts) : manager.open(selected, prompts);
         } catch (IOException failure) {

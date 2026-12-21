@@ -7,12 +7,16 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.UUID;
 import java.util.function.Predicate;
+import linkmanager.application.port.SessionStorage;
 import linkmanager.platform.windows.SessionFileLock;
 import linkmanager.storage.ledger.RecoveryLedger;
 import linkmanager.storage.ledger.SaveLedger;
+import linkmanager.storage.xml.DefaultSessionFactory;
+import linkmanager.storage.xml.SessionReader;
+import linkmanager.storage.xml.SessionWriter;
 
 /** Reserves an existing or new Save As target, retaining ownership through confirmation and commit. */
-public final class SessionDestination {
+public final class SessionDestination implements SessionStorage {
     private final Path program;
     private final SessionFileLock.WriteProbe probe;
 
@@ -26,15 +30,25 @@ public final class SessionDestination {
         this.probe = probe;
     }
 
+    @Override
+    public SessionStore reserve(Path path) throws IOException {
+        return SessionStore.reserve(program, path);
+    }
+
+    @Override
+    public SessionStore open(Path path, boolean create) throws IOException {
+        return new SessionStore(program, path, create);
+    }
+
     /** Resolve any earlier undecided destination while its recovery lease is held. */
-    public void reconcile(SessionStore configured, String capture) throws IOException {
+    public void reconcile(Session configured, String capture) throws IOException {
         RecoveryLedger ledger = new RecoveryLedger(program);
         Path pending = ledger.pendingDestination(capture);
         if (pending == null) {
             return;
         }
         if (configured.owns(pending)) {
-            configured.reconcile();
+            ((SessionStore) configured).reconcile();
         } else {
             try (SessionStore ignored = SessionStore.reserve(program, pending)) {
                 // Acquiring the destination performs verified rollback or checkpoint.
@@ -51,20 +65,20 @@ public final class SessionDestination {
      * A null capture denotes conversion and requires a separate destination. A null result
      * means replacement was declined. Otherwise the caller owns the returned store.
      */
-    public SessionStore write(SessionStore source, Path selected, byte[] xml, String capture,
+    public SessionStore write(Session source, Path selected, byte[] xml, String capture,
             Predicate<Path> overwrite) throws IOException {
         String operation = capture == null ? SaveLedger.CONVERT + UUID.randomUUID() : SaveLedger.RECOVER + capture;
-        return write(source, selected, xml, operation, capture != null, overwrite, overwrite);
+        return write((SessionStore) source, selected, xml, operation, capture != null, overwrite, overwrite);
     }
 
     /** Commit New or converted XML and exchange recovery generations in the same decision.
      * Null XML requests a fresh Default tab. The caller retains the active handle on cancellation. */
-    public SessionStore switchTo(SessionStore active, Path selected, byte[] xml, String oldId, String nextId,
+    public SessionStore switchTo(Session active, Path selected, byte[] xml, String oldId, String nextId,
             Predicate<Path> overwrite, Predicate<Path> replaceActive) throws IOException {
         if (xml == null) {
             xml = SessionWriter.encode(SessionReader.read(new java.io.ByteArrayInputStream(DefaultSessionFactory.contents())));
         }
-        return write(active, selected, xml, SaveLedger.SWITCH + oldId + "/" + nextId,
+        return write((SessionStore) active, selected, xml, SaveLedger.SWITCH + oldId + "/" + nextId,
                 true, overwrite, replaceActive);
     }
 

@@ -4,12 +4,13 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.UUID;
+import linkmanager.application.port.RecoveryService;
 import linkmanager.platform.windows.SessionFileLock;
 import linkmanager.storage.ledger.RecoveryLedger;
-import linkmanager.storage.session.SessionReader;
+import linkmanager.storage.xml.SessionReader;
 
 /** Instance lifetime and orphan claims use the same Windows sharing restrictions as active files. */
-public final class RecoveryOwner implements AutoCloseable {
+public final class RecoveryOwner implements RecoveryService.Owner {
     private final String id = UUID.randomUUID().toString();
     private final SessionFileLock lease;
 

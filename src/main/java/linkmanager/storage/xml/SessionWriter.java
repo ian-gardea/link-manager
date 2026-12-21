@@ -1,7 +1,7 @@
-package linkmanager.storage.session;
+package linkmanager.storage.xml;
 
-import java.io.IOException;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.util.List;
 import java.util.UUID;
 import javax.xml.parsers.DocumentBuilderFactory;
@@ -14,6 +14,7 @@ import javax.xml.transform.stream.StreamResult;
 import linkmanager.model.Link;
 import linkmanager.model.Section;
 import linkmanager.model.Tab;
+import linkmanager.model.target.ApplicationTarget;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 
@@ -66,18 +67,19 @@ public final class SessionWriter {
 
     private static void writeLink(Element group, Link link) {
         Element item = named(group, "link", link.id, link.name);
-        item.setAttribute("targetType", link.targetType);
+        item.setAttribute("targetType", link.target.kind.name());
         Element target = child(item, "target");
-        if (!"APP".equals(link.targetType)) {
-            target.setTextContent(link.target);
+        if (!(link.target instanceof ApplicationTarget)) {
+            target.setTextContent(link.target.value);
             return;
         }
-        child(target, "executable").setTextContent(link.target);
-        for (String argument : link.arguments) {
+        ApplicationTarget app = (ApplicationTarget) link.target;
+        child(target, "executable").setTextContent(link.target.value);
+        for (String argument : app.arguments) {
             child(target, "arg").setTextContent(argument);
         }
-        if (link.workingDirectory != null) {
-            child(target, "workingDirectory").setTextContent(link.workingDirectory);
+        if (app.workingDirectory != null) {
+            child(target, "workingDirectory").setTextContent(app.workingDirectory);
         }
     }
 }

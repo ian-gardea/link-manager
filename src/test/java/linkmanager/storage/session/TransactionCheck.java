@@ -13,6 +13,8 @@ import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 import linkmanager.application.session.SessionEditor;
 import linkmanager.platform.windows.SessionFileLock;
+import linkmanager.storage.xml.DefaultSessionFactory;
+import linkmanager.storage.xml.SessionReader;
 
 /** Faults and process exits at real transaction boundaries. No user files or application settings. */
 public final class TransactionCheck {

@@ -4,109 +4,17 @@ import java.io.ByteArrayInputStream;
 import java.nio.file.*;
 import java.util.*;
 import javax.swing.*;
+import linkmanager.SessionServices;
 import linkmanager.application.session.*;
 import linkmanager.model.*;
-import linkmanager.storage.session.*;
 import linkmanager.storage.ledger.RecoveryLedger;
+import linkmanager.storage.xml.SessionReader;
+import linkmanager.storage.xml.SessionWriter;
+import static linkmanager.model.SessionFixtures.*;
 
 /** Standalone assertion suite with disposable Windows fixtures. Run with -ea. */
 public final class EditingCheck {
-    private static Link link(String id, String name) {
-        return new Link(id, name, "PATH", "relative path & snow ☃", Collections.emptyList(), null);
-    }
-
-    private static List<Tab> fixture(int count, int size) {
-        List<Tab> tabs = new ArrayList<>();
-        for (int t = 0; t < count; t++) {
-            List<Section> sections = new ArrayList<>();
-            for (int s = 0; s < 5; s++) {
-                List<Link> links = new ArrayList<>();
-                String key = "s" + t + "-" + s;
-                for (int i = 0; i < size; i++) links.add(link(key + "-" + i, "Item " + (size - i)));
-                sections.add(new Section(key, "Duplicate", links));
-            }
-            tabs.add(new Tab("t" + t, "Tab " + t, true, "CUSTOM", sections));
-        }
-        return tabs;
-    }
-
-    /** Every accepted command must round-trip and undo to the exact preceding snapshot. */
-    private static void check(SessionEditor editor, Runnable command) throws Exception {
-        SessionEditor.Revision before = editor.revision();
-        command.run();
-        assert editor.revision().number == before.number + 1;
-        assert editor.hasPendingChanges();
-        assert SessionReader.read(new ByteArrayInputStream(SessionWriter.encode(editor.tabs()))).equals(editor.tabs());
-        List<Tab> after = editor.tabs();
-        assert !editor.canRedo();
-        editor.undo();
-        assert editor.canRedo();
-        editor.redo();
-        assert editor.tabs().equals(after) && !editor.canRedo() && editor.canUndo();
-        assert editor.revision().number == before.number + 3;
-        editor.undo();
-        assert editor.tabs().equals(before.tabs) && !editor.hasPendingChanges() && !editor.canUndo();
-    }
-
-    private static void model(Path root) throws Exception {
-        SessionEditor e = new SessionEditor(fixture(2,3), (a,b,c) -> {});
-        List<Section> sections = e.tabs().get(0).sections;
-        Section first = sections.get(0);
-        Link one = first.links.get(0);
-        SessionEditCommands stale = e.commands(0);
-        check(e, () -> e.commands(0).addTab(1));
-        assert !stale.clear();
-        check(e, () -> e.commands(0).deleteTab());
-        check(e, () -> e.commands(0).clear());
-        check(e, () -> e.commands(0).renameTab("雪 & < >"));
-        check(e, () -> e.commands(0).addSection(one,"Split"));
-        check(e, () -> e.commands(0).renameSection(first, "Renamed"));
-        check(e, () -> e.commands(0).boundary(sections.get(1),one,false));
-        for (boolean merge : new boolean[]{true,false}) {
-            check(e, () -> {
-                e.commands(0).deleteSections(Arrays.asList(first,sections.get(1),sections.get(3)),merge);
-                List<Section> result = e.tabs().get(0).sections;
-                assert result.size() == (merge ? 3 : 2);
-                assert result.get(0).links.size() == (merge ? 6 : 3);
-                assert result.get(0).name.equals(merge ? "Default" : "Duplicate");
-            });
-        }
-        check(e, () -> e.commands(0).sort("NAME"));
-        check(e, () -> e.commands(0).sort("TYPE"));
-        check(e, () -> e.commands(0).renameLink(first, one,"Duplicate"));
-        check(e, () -> e.commands(0).deleteLinks(first.links));
-        check(e, () -> e.commands(0).move(first.links,1,null));
-        check(e, () -> e.commands(0).move(first.links,1,e.tabs().get(1).sections.get(0)));
-        check(e, () -> e.commands(0).moveLinks(first.links,sections.get(1),null));
-        for (Link target : Arrays.asList(new Link("path","雪","PATH","other path",Collections.emptyList(),null),
-                new Link("web","雪","WEB","https://example.org/?a=1&b=2",Collections.emptyList(),null),
-                new Link("app","雪","APP","a b.exe",Arrays.asList("", "\"x\"", "  y "),"dir name"),
-                new Link("cmd","雪","CMD"," echo \"x\" | find & echo > out ",Collections.emptyList(),null))) {
-            check(e, () -> e.commands(0).insert(first,Collections.singletonList(target),null));
-            check(e, () -> e.commands(0).updateLinkTarget(first,one,target.targetType,target.target,
-                    target.arguments,target.workingDirectory));
-        }
-        try {
-            e.commands(0).addSection(first,"  ");
-            throw new AssertionError();
-        } catch (IllegalArgumentException expected) {
-            assert !e.canUndo();
-        }
-        for (String invalid : Arrays.asList("ftp://example.org","https://","https://bad host")) {
-            try {
-                SessionValidator.validate(new Link("invalid","test","WEB",invalid,Collections.emptyList(),null));
-                throw new AssertionError(invalid);
-            } catch (IllegalArgumentException expected) {
-                assert !e.canUndo();
-            }
-        }
-        Link lower = link("lower","same");
-        Link upper = link("upper","SAME");
-        Section tied = new Section("tied","ties",Arrays.asList(lower,upper));
-        for (String mode : Arrays.asList("NAME","TYPE","CUSTOM")) {
-            Tab tab = new Tab("ties","ties",false,mode,Collections.singletonList(tied));
-            assert SessionEditCommands.visibleLinks(tab,tied).equals(tied.links);
-        }
+    private static void folderDrop(Path root) throws Exception {
         Path folder = Files.createDirectory(root.resolve("source"));
         assert SessionTransferHandler.enumerate(folder).isEmpty();
         Files.createFile(Files.createDirectory(folder.resolve("nested")).resolve("ignored"));
@@ -120,25 +28,8 @@ public final class EditingCheck {
             SessionTransferHandler.enumerate(root.resolve("absent"));
             throw new AssertionError();
         } catch (NoSuchFileException expected) {
-            assert !e.canUndo();
+            // Missing folders must fail before publishing a batch.
         }
-        SessionEditor empty = new SessionEditor(Collections.singletonList(
-                new Tab("blank","Default",true,"TYPE",Collections.emptyList())),(a,b,c) -> {});
-        check(empty, () -> empty.commands(0).deleteTab());
-        check(empty, () -> {
-            empty.commands(0).insert(null,batch,"source");
-            assert empty.tabs().get(0).name.equals("source");
-            assert empty.tabs().get(0).sections.get(0).links.equals(batch);
-        });
-        empty.commands(0).renameTab("Explicit");
-        empty.save();
-        empty.commands(0).insert(null,batch,"source");
-        assert empty.tabs().get(0).name.equals("Explicit");
-        empty.save();
-        empty.undo();
-        assert empty.hasPendingChanges();
-        empty.undoAll();
-        assert !empty.canUndo() && !empty.canRedo() && empty.hasPendingChanges();
     }
 
     /** Locate commands by their visible labels, tolerating separators. */
@@ -315,16 +206,16 @@ public final class EditingCheck {
 
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("editing trials ");
-        model(root);
-        System.out.println("Model passed");
+        folderDrop(root);
+        System.out.println("Folder enumeration passed");
         Path session = Files.write(root.resolve("test.xml"), SessionWriter.encode(fixture(20,50)));
-        try (SessionManager manager = new SessionManager(root)) {
+        try (SessionManager manager = SessionServices.manager(root)) {
             manager.open(session);
             SessionEditor editor = manager.editor();
             MainWindow[] frame = new MainWindow[1];
             try {
                 SwingUtilities.invokeAndWait(() -> {
-                    frame[0] = new MainWindow(manager);
+                    frame[0] = new MainWindow(manager, linkmanager.platform.windows.SessionDialogs::bind);
                     frame[0].setVisible(true);
                 });
                 SwingUtilities.invokeAndWait(() -> {

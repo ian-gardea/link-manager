@@ -6,9 +6,8 @@ import java.awt.event.WindowEvent;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.concurrent.ExecutionException;
 import java.util.List;
-import javax.swing.border.TitledBorder;
+import java.util.concurrent.ExecutionException;
 import javax.swing.DropMode;
 import javax.swing.JFrame;
 import javax.swing.JList;
@@ -19,20 +18,21 @@ import javax.swing.JPopupMenu;
 import javax.swing.JScrollPane;
 import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
-import javax.swing.JTextArea;
 import javax.swing.KeyStroke;
 import javax.swing.SwingWorker;
-import linkmanager.model.Tab;
-import linkmanager.application.session.SessionLifecycle;
+import linkmanager.application.port.FileDialogs;
+import linkmanager.application.session.SessionEditCommands;
+import linkmanager.application.session.SessionEditor;
 import linkmanager.application.session.SessionLifecycle.Action;
 import linkmanager.application.session.SessionLifecycle.Decision;
-import linkmanager.application.session.SessionEditor;
-import linkmanager.application.session.SessionEditCommands;
+import linkmanager.application.session.SessionLifecycle;
 import linkmanager.application.session.SessionManager;
+import linkmanager.model.Tab;
 
 /** Displays the session, its menu commands, and the read-only notification pane. */
 public final class MainWindow extends JFrame {
-    private final JTextArea notifications;
+    private final NotificationPane notifications;
+    private final java.util.function.Function<java.awt.Window, FileDialogs> fileDialogs;
     private SessionEditor editor;
     private final JMenu edit = new JMenu("Edit");
     private final JTabbedPane tabs = new JTabbedPane();
@@ -50,11 +50,13 @@ public final class MainWindow extends JFrame {
      * Builds and centers the initial window with the loaded session tabs.
      * Call on the Swing event dispatch thread. The caller controls when the window is shown.
      *
+     * @param fileDialogs binds a picker to this window on the EDT
      * @param manager owned startup session, released when the window exits
      */
-    public MainWindow(SessionManager manager) {
+    public MainWindow(SessionManager manager, java.util.function.Function<java.awt.Window, FileDialogs> fileDialogs) {
         super("Link Manager");
         this.manager = manager;
+        this.fileDialogs = fileDialogs;
         Path session = manager.path();
         this.editor = manager.editor();
         setDefaultCloseOperation(JFrame.DO_NOTHING_ON_CLOSE);
@@ -65,7 +67,7 @@ public final class MainWindow extends JFrame {
             }
         });
 
-        notifications = new JTextArea("Startup session: " + session, 5, 40);
+        notifications = new NotificationPane("Startup session: " + session);
         manager.onNotification(message -> {
             SessionEditor origin = manager.editor();
             javax.swing.SwingUtilities.invokeLater(() -> {
@@ -105,21 +107,13 @@ public final class MainWindow extends JFrame {
             }
         }));
 
-        notifications.setEditable(false);
-        notifications.setLineWrap(true);
-        notifications.setWrapStyleWord(true);
-        notifications.getAccessibleContext().setAccessibleName("Notifications");
-        JScrollPane notificationPane = new JScrollPane(notifications);
-        notificationPane.setBorder(new TitledBorder("Notifications"));
-
-        JSplitPane panes = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, notificationPane);
-        panes.setResizeWeight(1.0);
-        panes.setPreferredSize(new Dimension(800, 520));
         delete.addActionListener(e -> menus.invokeList("Delete Selected Links"));
         javax.swing.JPanel bottom = new javax.swing.JPanel(new java.awt.BorderLayout());
-        bottom.add(notificationPane);
+        bottom.add(notifications);
         bottom.add(delete, java.awt.BorderLayout.EAST);
-        panes.setBottomComponent(bottom);
+        JSplitPane panes = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, bottom);
+        panes.setResizeWeight(1.0);
+        panes.setPreferredSize(new Dimension(800, 520));
         setContentPane(panes);
         pack();
         setLocationRelativeTo(null);
@@ -287,8 +281,8 @@ public final class MainWindow extends JFrame {
             return;
         }
         switching = action != Action.SAVE;
-        linkmanager.LinkManagerApp.Dialogs dialogs = new linkmanager.LinkManagerApp.Dialogs(
-                this, manager.path().getParent());
+        SessionPrompts dialogs = new SessionPrompts(
+                this, manager.path().getParent(), fileDialogs.apply(this));
         if (switching) {
             edit.setEnabled(false);
             delete.setEnabled(false);
@@ -381,8 +375,7 @@ public final class MainWindow extends JFrame {
 
     /** Show each new message while retaining the full scrollback. */
     void notifyUser(String message) {
-        notifications.append("\n" + message);
-        notifications.setCaretPosition(notifications.getDocument().getLength());
+        notifications.publish(message);
     }
     JList<SessionRow> listAt(int index) { return linkLists.get(index); }
 }

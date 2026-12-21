@@ -4,8 +4,8 @@ import java.io.IOException;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.function.Consumer;
-import linkmanager.storage.recovery.RecoveryStore;
+import linkmanager.application.port.OperationEvents;
+import linkmanager.application.port.RecoveryService;
 
 /**
  * One pending sample and one in-flight stage per generation. Only queue operations take
@@ -18,16 +18,16 @@ final class RecoveryCaptureWorker {
         thread.setDaemon(true);
         return thread;
     });
-    private final RecoveryStore store;
+    private final RecoveryService store;
     private final String generation;
-    private final Consumer<String> notify;
+    private final OperationEvents notify;
     private SessionEditor.Revision latest;
     private long oldest;
     private long cleanThrough;
     private ScheduledFuture<?> scheduled;
     private boolean stopped;
 
-    RecoveryCaptureWorker(SessionEditor editor, RecoveryStore store, Consumer<String> notify) {
+    RecoveryCaptureWorker(SessionEditor editor, RecoveryService store, OperationEvents notify) {
         this.store = store;
         this.notify = notify;
         generation = editor.revision().generation;
@@ -82,7 +82,7 @@ final class RecoveryCaptureWorker {
             store.publish(generation, sample.number, image);
             long end = System.nanoTime();
             if (end - start > TimeUnit.SECONDS.toNanos(10) || end - sampled > TimeUnit.SECONDS.toNanos(6)) {
-                notify.accept("Recovery for revision " + sample.number + " took "
+                notify.publish("Recovery for revision " + sample.number + " took "
                         + TimeUnit.NANOSECONDS.toMillis(end - start) + " ms.");
             }
         } catch (IOException | RuntimeException failure) {
@@ -98,7 +98,7 @@ final class RecoveryCaptureWorker {
                     schedule(TimeUnit.SECONDS.toNanos(1));
                 }
             }
-            notify.accept("Recovery failed for revision " + sample.number + ". Retrying. " + failure);
+            notify.publish("Recovery failed for revision " + sample.number + ". Retrying. " + failure);
         }
     }
 

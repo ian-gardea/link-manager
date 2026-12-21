@@ -5,11 +5,16 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import linkmanager.application.port.SessionStorage;
 import linkmanager.model.Tab;
 import linkmanager.platform.windows.SessionFileLock;
+import linkmanager.storage.xml.DefaultSessionFactory;
+import linkmanager.storage.xml.LegacySessionV1;
+import linkmanager.storage.xml.SessionReader;
+import linkmanager.storage.xml.SessionWriter;
 
 /** Owns one continuously locked session. Run all storage operations off the event thread. */
-public final class SessionStore implements AutoCloseable {
+public final class SessionStore implements SessionStorage.Session {
     private final Path path;
     private final SessionFileLock file;
     private final SessionTransaction transaction;
@@ -72,12 +77,7 @@ public final class SessionStore implements AutoCloseable {
         if (saved.length == 0 || saved[0] == 0) {
             throw new IOException("Empty or incomplete session. Open a verified saved copy.");
         }
-        org.w3c.dom.Element root = SessionReader.root(new ByteArrayInputStream(saved));
-        if ("Session".equals(root.getTagName()) && !root.hasAttribute("version")) {
-            return new LegacySessionV1(root);
-        }
-        initial = SessionReader.decode(root);
-        return null;
+        return SessionReader.inspect(new ByteArrayInputStream(saved), tabs -> initial = tabs);
     }
 
     /** Retry the outstanding transaction without opening another content handle. */

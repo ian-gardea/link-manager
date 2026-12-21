@@ -1,9 +1,10 @@
 package linkmanager.ui.swing;
 
-import linkmanager.application.session.SessionValidator;
 import java.util.*;
 import javax.swing.*;
+import linkmanager.application.session.SessionValidator;
 import linkmanager.model.Link;
+import linkmanager.model.target.ApplicationTarget;
 
 /** Collects literal targets on the EDT. Each APP argument has its own editable row. */
 final class LinkDialog {
@@ -36,10 +37,13 @@ final class LinkDialog {
     Link show(java.awt.Component parent, Link old) {
         if (old != null) {
             name.setText(old.name);
-            type.setSelectedItem(old.targetType);
-            target.setText(old.target);
-            directory.setText(old.workingDirectory);
-            old.arguments.forEach(arguments::addElement);
+            type.setSelectedItem(old.target.kind.name());
+            target.setText(old.target.value);
+            if (old.target instanceof ApplicationTarget) {
+                ApplicationTarget app = (ApplicationTarget) old.target;
+                directory.setText(app.workingDirectory);
+                app.arguments.forEach(arguments::addElement);
+            }
         }
         name.setEditable(old == null);
         JPanel form = new JPanel();

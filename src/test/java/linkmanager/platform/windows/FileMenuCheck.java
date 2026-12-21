@@ -10,6 +10,7 @@ import javax.swing.JSplitPane;
 import javax.swing.JTabbedPane;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
+import linkmanager.SessionServices;
 import linkmanager.application.session.SessionManager;
 import linkmanager.storage.session.SessionStore;
 import linkmanager.ui.swing.MainWindow;
@@ -50,12 +51,12 @@ public final class FileMenuCheck {
         try (SessionStore ignored = new SessionStore(program, local, true)) {
             // Reserve the initial fixture before opening the UI.
         }
-        try (SessionManager manager = new SessionManager(program)) {
+        try (SessionManager manager = SessionServices.manager(program)) {
             manager.open(local);
             manager.editor().commands(0).renameTab("Original");
             manager.editor().save();
             SwingUtilities.invokeAndWait(() -> {
-                frame = new MainWindow(manager);
+                frame = new MainWindow(manager, linkmanager.platform.windows.SessionDialogs::bind);
                 frame.setVisible(true);
                 tabs = (JTabbedPane) ((JSplitPane) frame.getContentPane()).getTopComponent();
                 file = frame.getJMenuBar().getMenu(0);

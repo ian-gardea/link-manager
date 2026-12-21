@@ -1,4 +1,4 @@
-package linkmanager.storage.session;
+package linkmanager.storage.xml;
 
 import java.io.IOException;
 import java.net.URLDecoder;
@@ -6,13 +6,14 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
+import linkmanager.application.port.SessionStorage;
 import linkmanager.model.Link;
 import linkmanager.model.Section;
 import linkmanager.model.Tab;
 import org.w3c.dom.Element;
 
 /** Validated unversioned 1.0 input. Convert in document order only after explicit consent. */
-public final class LegacySessionV1 {
+public final class LegacySessionV1 implements SessionStorage.Legacy {
     private final List<Element> tabs;
 
     LegacySessionV1(Element root) throws IOException {

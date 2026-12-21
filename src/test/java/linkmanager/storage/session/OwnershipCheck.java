@@ -12,11 +12,13 @@ import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
+import linkmanager.SessionServices;
 import linkmanager.application.session.SessionEditor;
 import linkmanager.application.session.SessionManager;
 import linkmanager.application.session.SessionStartup;
 import linkmanager.platform.windows.SessionFileLock;
 import linkmanager.storage.settings.StartupSettings;
+import linkmanager.storage.xml.DefaultSessionFactory;
 
 /** Windows two-process regression harness. Uses only disposable fixtures. Run with -ea. */
 public final class OwnershipCheck {
@@ -51,7 +53,7 @@ public final class OwnershipCheck {
     /** Pause a separate JVM at a known ownership or write boundary. */
     private static void child(Path program, Path file, String mode) throws Exception {
         if ("normal".equals(mode)) {
-            try (SessionManager manager = new SessionManager(program)) {
+            try (SessionManager manager = SessionServices.manager(program)) {
                 manager.open(file);
                 pause();
                 manager.editor().commands(0).renameTab("Saved");
@@ -183,7 +185,7 @@ public final class OwnershipCheck {
     private static void startup(Path program, Path file, Path other) throws Exception {
         Path ini = program.resolve("link-manager.ini");
         Files.deleteIfExists(ini);
-        try (SessionManager manager = SessionStartup.start(program, new Answers())) {
+        try (SessionManager manager = SessionServices.start(program, new Answers())) {
             assert manager.editor().tabs().get(0).name.equals("Default");
             assert !Files.exists(ini);
         }
@@ -193,16 +195,16 @@ public final class OwnershipCheck {
                 StandardCharsets.UTF_8);
         byte[] settings = Files.readAllBytes(ini);
         Answers cancel = new Answers();
-        assert SessionStartup.start(program, cancel) == null;
+        assert SessionServices.start(program, cancel) == null;
         assert cancel.lastError.contains(missing.toString()) && !Files.exists(missing);
-        assert SessionStartup.start(program, new Answers(null, invalid)) == null;
+        assert SessionServices.start(program, new Answers(null, invalid)) == null;
         assert Arrays.equals(settings, Files.readAllBytes(ini));
         Files.delete(invalid);
-        try (SessionManager manager = SessionStartup.start(program, new Answers(null, file))) {
+        try (SessionManager manager = SessionServices.start(program, new Answers(null, file))) {
             assert StartupSettings.read(program).equals(file);
             assert Files.readAllLines(ini).contains("; keep");
             Answers locked = new Answers();
-            assert SessionStartup.start(program, locked) == null;
+            assert SessionServices.start(program, locked) == null;
             assert locked.lastError.contains(file.toString()) && locked.lastError.contains("32");
             SessionEditor editor = manager.editor();
             editor.commands(0).renameTab("Pending");

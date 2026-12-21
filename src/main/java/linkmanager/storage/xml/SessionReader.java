@@ -1,4 +1,4 @@
-package linkmanager.storage.session;
+package linkmanager.storage.xml;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,6 +17,18 @@ import org.xml.sax.SAXException;
 
 /** Reads the tabs, sections, and links of a version 2 session without modifying the file. */
 public final class SessionReader {
+
+    /** Classify a reserved file once, returning legacy input only when conversion needs consent. */
+    public static LegacySessionV1 inspect(InputStream input, java.util.function.Consumer<List<Tab>> current)
+            throws IOException {
+        Element document = root(input);
+        if ("Session".equals(document.getTagName()) && !document.hasAttribute("version")) {
+            return new LegacySessionV1(document);
+        }
+        current.accept(decode(document));
+        return null;
+    }
+
     private SessionReader() {
     }
 
@@ -26,7 +38,7 @@ public final class SessionReader {
     }
 
     /** Both recognized versions use the same hardened document parser. */
-    static Element root(InputStream input) throws IOException {
+    private static Element root(InputStream input) throws IOException {
         try {
             DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
             factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
@@ -42,7 +54,7 @@ public final class SessionReader {
     }
 
     /** Reject unrecognized structures instead of silently dropping entries on the next save. */
-    static List<Tab> decode(Element root) throws IOException {
+    private static List<Tab> decode(Element root) throws IOException {
         if (!"session".equals(root.getTagName()) || !"2".equals(root.getAttribute("version"))) {
             throw new IOException("Expected a version 2 session.");
         }

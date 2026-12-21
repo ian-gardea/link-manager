@@ -1,4 +1,4 @@
-package linkmanager.storage.session;
+package linkmanager.storage.xml;
 
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
@@ -9,7 +9,7 @@ public final class DefaultSessionFactory {
     }
 
     /** Return fresh identifiers for this creation only. */
-    static byte[] contents() {
+    public static byte[] contents() {
         String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                 + "<session version=\"2\" commitId=\"" + UUID.randomUUID() + "\">\n"
                 + "  <tab id=\"" + UUID.randomUUID()

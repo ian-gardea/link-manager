@@ -6,23 +6,21 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import linkmanager.storage.ledger.RecoveryLedger;
-import linkmanager.storage.recovery.RecoveryOwner;
-import linkmanager.storage.session.LegacySessionV1;
-import linkmanager.storage.session.SessionDestination;
-import linkmanager.storage.session.SessionStore;
-import linkmanager.storage.settings.StartupSettings;
+import linkmanager.application.port.RecoveryService;
+import linkmanager.application.port.SessionStorage.Session;
+import linkmanager.application.port.SessionStorage;
+import linkmanager.application.port.SettingsStore;
 
 /** Serialized startup on the main worker. No dialogs run while a SQLite transaction is held. */
 public final class SessionStartup {
-    private final Path program;
+    private final SessionStorage storage;
+    private final RecoveryService recovery;
     private final Prompts prompts;
-    private final SessionDestination destination;
 
-    private SessionStartup(Path program, Prompts prompts) {
-        this.program = program;
+    private SessionStartup(SessionStorage storage, RecoveryService recovery, Prompts prompts) {
+        this.storage = storage;
+        this.recovery = recovery;
         this.prompts = prompts;
-        destination = new SessionDestination(program);
     }
 
     /** Null cancels a picker. Closing a recovery prompt must never imply discard. */
@@ -42,17 +40,20 @@ public final class SessionStartup {
         void error(String message);
     }
 
-    /** Return a fully owned session or null if the user aborts. */
-    public static SessionManager start(Path program, Prompts prompts) throws IOException {
-        return new SessionStartup(program, prompts).run();
+    /**
+     * Select the configured session on a worker. Return an owned manager or null on cancel.
+     * Both services must use the same program directory and transaction ledger.
+     */
+    public static SessionManager start(Path defaultPath, SettingsStore settings, SessionStorage storage,
+            RecoveryService recovery, Prompts prompts) throws IOException {
+        return new SessionStartup(storage, recovery, prompts).run(defaultPath, settings);
     }
 
-    private SessionManager run() throws IOException {
-        Path selected = program.resolve("session.xml");
+    private SessionManager run(Path selected, SettingsStore settings) throws IOException {
         String problem = null;
         boolean local = false;
         try {
-            Path custom = StartupSettings.customPath(program);
+            Path custom = settings.customPath();
             local = custom == null;
             if (!local) {
                 selected = custom;
@@ -109,32 +110,30 @@ public final class SessionStartup {
 
     /** Alternatives never bypass a failed configured ownership check to reach recovery. */
     private SessionManager select(Path path, boolean configured, boolean create) throws IOException {
-        SessionStore source = create ? new SessionStore(program, path, true) : SessionStore.reserve(program, path);
-        SessionManager manager = new SessionManager(program);
+        Session source = create ? storage.open(path, true) : storage.reserve(path);
+        SessionManager manager = new SessionManager(storage, recovery);
         try {
             if (configured) {
-                try (RecoveryOwner.Claim claim = RecoveryOwner.claimNext(program)) {
+                try (RecoveryService.Claim claim = recovery.claimNext()) {
                     if (claim != null) {
-                        RecoveryLedger.Image image = claim.image;
                         while (true) {
-                            destination.reconcile(source, image.id);
-                            int answer = prompts.recovery(image.source, image.published);
+                            storage.reconcile(source, claim.id());
+                            int answer = prompts.recovery(claim.source(), claim.published());
                             if (answer == Prompts.DECLINE) {
-                                new RecoveryLedger(program).decline(image);
-                                claim.retired();
+                                claim.decline();
                                 break;
                             }
                             if (answer != Prompts.RECOVER) {
                                 return null;
                             }
                             Path selected = null;
-                            SessionStore recovered;
+                            Session recovered;
                             try {
                                 selected = prompts.saveAs(false);
                                 if (selected == null) {
                                     continue;
                                 }
-                                recovered = destination.write(source, selected, image.xml, image.id, prompts::overwrite);
+                                recovered = storage.write(source, selected, claim.xml(), claim.id(), prompts::overwrite);
                             } catch (IOException failure) {
                                 prompts.error((selected == null ? "" : selected + "\n") + failure.getMessage());
                                 continue;
@@ -148,7 +147,7 @@ public final class SessionStartup {
                     }
                 }
             }
-            LegacySessionV1 legacy = source.inspect();
+            SessionStorage.Legacy legacy = source.inspect();
             if (legacy == null) {
                 manager.adopt(path, source, !configured);
                 return manager;
@@ -176,12 +175,13 @@ public final class SessionStartup {
     }
 
     /** Runtime Open shares conversion prompts and validation without startup recovery. */
-    static boolean convert(Path program, Prompts prompts, SessionManager manager, SessionStore source,
-            Path path, LegacySessionV1 legacy) throws IOException {
-        return new SessionStartup(program, prompts).convert(manager, source, path, legacy, true);
+    static boolean convert(SessionStorage storage, RecoveryService recovery, Prompts prompts,
+            SessionManager manager, Session source,
+            Path path, SessionStorage.Legacy legacy) throws IOException {
+        return new SessionStartup(storage, recovery, prompts).convert(manager, source, path, legacy, true);
     }
 
-    private boolean convert(SessionManager manager, SessionStore source, Path path, LegacySessionV1 legacy,
+    private boolean convert(SessionManager manager, Session source, Path path, SessionStorage.Legacy legacy,
             boolean running) throws IOException {
         if (!prompts.convert(path)) {
             return false;
@@ -193,7 +193,7 @@ public final class SessionStartup {
             if (selected == null) {
                 return false;
             }
-            SessionStore converted;
+            Session converted;
             try {
                 if (running) {
                     if (source.owns(selected)) {
@@ -207,7 +207,7 @@ public final class SessionStartup {
                     }
                     return true;
                 }
-                converted = destination.write(source, selected, xml, null, prompts::overwrite);
+                converted = storage.write(source, selected, xml, null, prompts::overwrite);
             } catch (IOException failure) {
                 if (running) {
                     throw new IOException(selected + "\n" + failure.getMessage(), failure);
@@ -226,7 +226,7 @@ public final class SessionStartup {
     }
 
     /** The Save As decision already made the path effective. Never overwrite a later INI patch. */
-    private void adoptDestination(SessionManager manager, SessionStore source, SessionStore target,
+    private void adoptDestination(SessionManager manager, Session source, Session target,
             Path selected) throws IOException {
         try {
             manager.adopt(selected, target, false);

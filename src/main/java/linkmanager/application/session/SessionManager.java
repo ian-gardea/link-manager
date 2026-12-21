@@ -2,26 +2,26 @@ package linkmanager.application.session;
 
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.function.Consumer;
-import linkmanager.storage.recovery.RecoveryOwner;
-import linkmanager.storage.recovery.RecoveryStore;
-import linkmanager.storage.session.SessionStore;
+import linkmanager.application.port.OperationEvents;
+import linkmanager.application.port.RecoveryService;
+import linkmanager.application.port.SessionStorage.Session;
+import linkmanager.application.port.SessionStorage;
 
 /** Coordinates owned sessions on a serialized worker. Resolve pending-edit prompts before switching. */
 public final class SessionManager implements AutoCloseable {
-    private final Path program;
-    private SessionStore active;
+    private final SessionStorage storage;
+    private Session active;
     private volatile SessionEditor editor;
     private Path path;
-    private final RecoveryStore recovery;
-    private RecoveryOwner owner;
+    private final RecoveryService recovery;
+    private RecoveryService.Owner owner;
     private RecoveryCaptureWorker worker;
-    private volatile Consumer<String> notifications = System.err::println;
+    private volatile OperationEvents notifications = System.err::println;
 
-    /** Use the launcher directory for settings and rollback data throughout this instance. */
-    public SessionManager(Path program) {
-        this.program = program;
-        recovery = new RecoveryStore(program);
+    /** Use instance-scoped storage and recovery services on the serialized lifecycle worker. */
+    public SessionManager(SessionStorage storage, RecoveryService recovery) {
+        this.storage = storage;
+        this.recovery = recovery;
     }
 
     /** Open an existing alternative and remember it only after ownership and validation succeed. */
@@ -45,11 +45,11 @@ public final class SessionManager implements AutoCloseable {
             open(selected);
             return true;
         }
-        SessionStore source = SessionStore.reserve(program, selected);
+        Session source = storage.reserve(selected);
         try {
-            linkmanager.storage.session.LegacySessionV1 legacy = source.inspect();
+            SessionStorage.Legacy legacy = source.inspect();
             if (legacy != null) {
-                return SessionStartup.convert(program, prompts, this, source, selected, legacy);
+                return SessionStartup.convert(storage, recovery, prompts, this, source, selected, legacy);
             }
             adopt(selected, source, true);
             return true;
@@ -63,7 +63,7 @@ public final class SessionManager implements AutoCloseable {
     /** Null XML creates a blank session. A committed destination already owns its new generation. */
     boolean create(Path selected, byte[] xml, SessionStartup.Prompts prompts) throws IOException {
         String generation = java.util.UUID.randomUUID().toString();
-        SessionStore target = new linkmanager.storage.session.SessionDestination(program).switchTo(
+        Session target = storage.switchTo(
                 active, selected, xml, editor.revision().generation, generation,
                 prompts::overwrite, prompts::replaceActive);
         if (target == null) {
@@ -75,14 +75,14 @@ public final class SessionManager implements AutoCloseable {
         publish(selected, target, next);
         materialize();
         if (target.warning() != null) {
-            notifications.accept(target.warning());
+            notifications.publish(target.warning());
         }
         return true;
     }
 
     /** Keep the former owner and edits intact until candidate preparation succeeds. */
     private void activate(Path selected) throws IOException {
-        SessionStore candidate = new SessionStore(program, selected, false);
+        Session candidate = storage.open(selected, false);
         try {
             adopt(selected, candidate, true);
         } catch (IOException | RuntimeException | Error failure) {
@@ -96,14 +96,14 @@ public final class SessionManager implements AutoCloseable {
     }
 
     /** Transfer an already owned and validated startup selection without a close/reopen interval. */
-    void adopt(Path selected, SessionStore candidate, boolean remember) throws IOException {
+    void adopt(Path selected, Session candidate, boolean remember) throws IOException {
         SessionEditor next = new SessionEditor(candidate.initialTabs(), candidate::save);
         attach(candidate, next, selected, remember);
         publish(selected, candidate, next);
     }
 
-    private void publish(Path selected, SessionStore candidate, SessionEditor next) {
-        SessionStore previous = active;
+    private void publish(Path selected, Session candidate, SessionEditor next) {
+        Session previous = active;
         active = candidate;
         editor = next;
         path = selected;
@@ -112,28 +112,28 @@ public final class SessionManager implements AutoCloseable {
         }
     }
 
-    private void release(SessionStore store) {
+    private void release(Session store) {
         try {
             store.close();
         } catch (IOException cleanup) {
-            notifications.accept("Session handle cleanup failed. " + cleanup);
+            notifications.publish("Session handle cleanup failed. " + cleanup);
         }
     }
 
     private RecoveryCaptureWorker capture(SessionEditor next) {
         return new RecoveryCaptureWorker(next, recovery, message -> {
             if (editor == next) {
-                notifications.accept(message);
+                notifications.publish(message);
             }
         });
     }
 
     /** Keep the previous generation eligible through candidate validation and settings publication. */
-    private void attach(SessionStore store, SessionEditor next, Path selected, boolean remember)
+    private void attach(Session store, SessionEditor next, Path selected, boolean remember)
             throws IOException {
         boolean first = owner == null;
         if (first) {
-            owner = new RecoveryOwner(program);
+            owner = recovery.acquire();
         }
         RecoveryCaptureWorker candidate = null;
         try {
@@ -171,17 +171,17 @@ public final class SessionManager implements AutoCloseable {
         try {
             recovery.materialize(null);
         } catch (IOException deferred) {
-            notifications.accept("Startup path committed. INI update will retry on restart. " + deferred);
+            notifications.publish("Startup path committed. INI update will retry on restart. " + deferred);
         }
     }
 
     /** Receives recovery diagnostics on the worker. Swing subscribers must dispatch to the EDT. */
-    public void onNotification(Consumer<String> listener) {
+    public void onNotification(OperationEvents listener) {
         notifications = listener;
     }
 
     /** Check transfer of a startup store before releasing unused handles. */
-    boolean owns(SessionStore store) {
+    boolean owns(Session store) {
         return active == store;
     }
 
@@ -206,7 +206,7 @@ public final class SessionManager implements AutoCloseable {
         if (active != null) {
             worker.discard(null);
             // Retirement committed. Attempt both releases even if the first close fails.
-            try (RecoveryOwner lease = owner; SessionStore store = active) {
+            try (RecoveryService.Owner lease = owner; Session store = active) {
                 worker = null;
                 owner = null;
                 active = null;

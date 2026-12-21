@@ -31,6 +31,12 @@ Qualify Windows 7 SP1 as the candidate minimum and prioritize x64. Produce a sep
 
 Keep Windows and Swing dependencies outside the session model. Run file I/O, conversion, and launch dispatch outside the Swing event dispatch thread. Serialize operations that change persistence or recovery eligibility for a session. Give background work a consistent snapshot and return results through the UI thread.
 
+### Implementation boundaries
+
+The [package map](TECHNICAL_DESIGN.md#code-structure) records implemented adapters and future extensions. The root wires the portable directory and Windows picker. Swing owns prompts and view updates. Application services depend on the model and application-defined ports. Storage owns XML conversion, native session ownership and ledger effects. Recovery scheduling stays beside revision management so it can coalesce pending edits without exposing Swing or SQLite to the editor.
+
+A single immutable snapshot supports display, Undo, Redo, confirmed Save and capture. Display order is a projection. Restoring history publishes a fresh revision with the original description. Typed link targets preserve the saved XML fields and isolate application arguments from other target kinds.
+
 ## Session ownership, Save, and recovery
 
 ### Ownership and session transitions

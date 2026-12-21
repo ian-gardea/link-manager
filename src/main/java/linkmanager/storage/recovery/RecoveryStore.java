@@ -9,19 +9,43 @@ import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
+import linkmanager.application.port.RecoveryService;
 import linkmanager.model.Tab;
 import linkmanager.storage.ledger.RecoveryLedger;
-import linkmanager.storage.session.SessionReader;
-import linkmanager.storage.session.SessionWriter;
+import linkmanager.storage.xml.SessionReader;
+import linkmanager.storage.xml.SessionWriter;
 
 /** Stages one immutable XML image independently of the locked session and the Save worker. */
-public final class RecoveryStore {
+public final class RecoveryStore implements RecoveryService {
     private final Path program;
     private final RecoveryLedger ledger;
 
     public RecoveryStore(Path program) {
         this.program = program;
         ledger = new RecoveryLedger(program);
+    }
+
+    @Override
+    public Owner acquire() throws IOException {
+        return new RecoveryOwner(program);
+    }
+
+    @Override
+    public Claim claimNext() throws IOException {
+        RecoveryOwner.Claim claim = RecoveryOwner.claimNext(program);
+        if (claim == null) return null;
+        return new Claim() {
+            public String id() { return claim.image.id; }
+            public String source() { return claim.image.source; }
+            public long published() { return claim.image.published; }
+            public byte[] xml() { return claim.image.xml; }
+            public void decline() throws IOException {
+                ledger.decline(claim.image);
+                claim.retired();
+            }
+            public void retired() { claim.retired(); }
+            public void close() throws IOException { claim.close(); }
+        };
     }
 
     /** Register before the editor is exposed. The supplied bytes are its exact opening baseline. */

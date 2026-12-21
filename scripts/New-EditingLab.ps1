@@ -6,7 +6,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$base = Join-Path (Resolve-Path -LiteralPath $Parent).Path ("LM6-" + [guid]::NewGuid())
+$base = Join-Path (Resolve-Path -LiteralPath $Parent).Path ("LM-Editing-" + [guid]::NewGuid())
 $classes = Join-Path $base 'classes'
 $program = Join-Path $base 'lab'
 $java = Join-Path $Jdk 'bin\java.exe'
@@ -81,7 +81,7 @@ foreach ($t in 1..20) {
     [void]$xml.Append('</tab>')
 }
 Write-LabText 'scale\session.xml' ($xml.Append('</session>').ToString())
-$cases = Get-Content -LiteralPath "$PSScriptRoot\PHASE_6_MANUAL.md" -Encoding UTF8 |
+$cases = Get-Content -LiteralPath "$repo\docs\TEST_STRATEGY.md" -Encoding UTF8 |
     ForEach-Object {
         if ($_ -match '^### ([A-Z]+[0-9]+) (.+)$') {
             [pscustomobject]@{ID=$Matches[1];Test=$Matches[2];Result='Not run';Actual='';Evidence='';Issue='';Retest=''}

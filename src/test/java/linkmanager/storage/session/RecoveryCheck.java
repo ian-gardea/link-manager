@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import linkmanager.SessionServices;
 import linkmanager.application.session.SessionEditor;
 import linkmanager.application.session.SessionManager;
 import linkmanager.model.Link;
@@ -23,6 +24,9 @@ import linkmanager.storage.ledger.RecoveryLedger;
 import linkmanager.storage.recovery.RecoveryOwner;
 import linkmanager.storage.recovery.RecoveryStore;
 import linkmanager.storage.settings.StartupSettings;
+import linkmanager.storage.xml.DefaultSessionFactory;
+import linkmanager.storage.xml.SessionReader;
+import linkmanager.storage.xml.SessionWriter;
 
 /** Windows integration trials. All sources, settings, owners and ledgers are disposable fixtures. */
 public final class RecoveryCheck {
@@ -63,7 +67,7 @@ public final class RecoveryCheck {
     private static void lifecycle(Path program, Path source) throws Exception {
         byte[] original = Files.readAllBytes(source);
         Path ini = program.resolve("link-manager.ini");
-        try (SessionManager manager = new SessionManager(program)) {
+        try (SessionManager manager = SessionServices.manager(program)) {
             manager.open(source);
             byte[] settings = Files.readAllBytes(ini);
             SessionEditor editor = manager.editor();
@@ -107,7 +111,7 @@ public final class RecoveryCheck {
 
     /** A later capture must survive an earlier confirmed save and receive the new base digest. */
     private static void saveRace(Path program, Path source) throws Exception {
-        try (SessionManager manager = new SessionManager(program)) {
+        try (SessionManager manager = SessionServices.manager(program)) {
             manager.open(source);
             SessionEditor editor = manager.editor();
             editor.commands(0).renameTab("Confirmed");
@@ -133,7 +137,7 @@ public final class RecoveryCheck {
 
     /** Inject a publication failure inside SQLite, after replacement starts. */
     private static void retry(Path program, Path source) throws Exception {
-        try (SessionManager manager = new SessionManager(program)) {
+        try (SessionManager manager = SessionServices.manager(program)) {
             manager.open(source);
             AtomicReference<String> error = new AtomicReference<>();
             manager.onNotification(error::set);
@@ -162,7 +166,7 @@ public final class RecoveryCheck {
 
     /** Terminate with an uncommitted deletion of the last complete capture. */
     private static void child(Path program, Path source) throws Exception {
-        try (SessionManager manager = new SessionManager(program)) {
+        try (SessionManager manager = SessionServices.manager(program)) {
             manager.open(source);
             SessionEditor editor = manager.editor();
             editor.commands(0).renameTab("Orphan");
@@ -182,7 +186,7 @@ public final class RecoveryCheck {
         Process child = new ProcessBuilder(Paths.get(System.getProperty("java.home"), "bin", "java.exe").toString(),
                 "-ea", "-cp", System.getProperty("java.class.path"), RecoveryCheck.class.getName(),
                 program.toString(), source.toString()).redirectError(ProcessBuilder.Redirect.INHERIT).start();
-        try (SessionManager live = new SessionManager(program);
+        try (SessionManager live = SessionServices.manager(program);
                 java.io.BufferedReader output = new java.io.BufferedReader(
                         new java.io.InputStreamReader(child.getInputStream()))) {
             live.open(other);
@@ -218,7 +222,7 @@ public final class RecoveryCheck {
     /** Test failed discard and a committed switch with temporarily unavailable INI. */
     private static void switchDecision(Path program, Path source, Path other) throws Exception {
         RecoveryLedger ledger = new RecoveryLedger(program);
-        try (SessionManager manager = new SessionManager(program)) {
+        try (SessionManager manager = SessionServices.manager(program)) {
             manager.open(source);
             manager.editor().commands(0).renameTab("Pending");
             RecoveryLedger.Image prior = await(program, manager.editor().revision(), System.nanoTime());
@@ -358,7 +362,7 @@ public final class RecoveryCheck {
         byte[] original = workload();
         Files.write(source, original);
         Files.write(other, original);
-        try (SessionManager a = new SessionManager(program); SessionManager b = new SessionManager(program)) {
+        try (SessionManager a = SessionServices.manager(program); SessionManager b = SessionServices.manager(program)) {
             a.open(source);
             b.open(other);
             SessionEditor editor = a.editor();

@@ -3,7 +3,7 @@
 *.class
 
 # Maven compiled build output
-target/
+/target/
 
 # Other Maven files
 pom.xml.tag

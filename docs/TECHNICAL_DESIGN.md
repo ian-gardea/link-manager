@@ -4,6 +4,8 @@ Draft for implementation and qualification. The [charter](PROJECT_CHARTER.md) de
 
 ## Components and execution
 
+The table describes logical contracts, including planned features. The [code structure](#code-structure) lists implemented classes and identifies pending work.
+
 | Interface | Contract |
 | --- | --- |
 | `Editor.apply(Edit, WorkingState) -> EditResult` | Pure Java model operation. Return a new immutable snapshot and history entry, or a validation error. `Projection.rows(tab, sort)` returns visible row IDs and section boundaries. |
@@ -19,31 +21,36 @@ Construct Swing widgets and change UI state on the EDT. Use an I/O coordinator f
 
 ## Code structure
 
-Start with one Java 8 build module. Use the package boundaries below within that module and choose the final package prefix when setting up the build. Keep the portable launcher and any custom native code outside the Java source tree. Keep Windows-specific dependencies out of the model and application interfaces.
+The Java 8 Maven module uses the `linkmanager` prefix under `src/main/java`. Tests mirror packages under `src/test/java`. The root `/target/` directory contains build output. The similarly named `model/target/` directory contains Java source. Keep portable launcher files and any custom native implementations under `packaging/windows`.
 
-| Package under the application prefix | Responsibilities and initial classes |
+| Package | Current responsibility |
 | --- | --- |
-| application root | Main entry point and dependency wiring. Construct stores, Windows adapters, workers and Swing views. Own startup and shutdown of shared resources. |
-| model | Immutable SessionSnapshot, Tab, Section, Link and target values. Represent PATH, WEB, APP and CMD with their typed payloads. Editor applies reversible changes. Projection computes visible order. |
-| application.session | SessionController and WorkingSession own opening, saved and working snapshots, undo, revision and generation. Lifecycle commands resolve prompts and invoke asynchronous save, open, conversion and recovery operations. Keep Swing components and native handles out of controller state. |
-| application.launch | BatchLauncher owns ordered dispatch, per-link activity and notifications. Console batch handling uses an interface supporting command submission, completion and close-of-submission. |
-| application.port | Interfaces and result types for SessionStorage, RecoveryService, SettingsStore, FileDialogs, TargetLauncher and operation events. Use application-owned, closeable session ownership tokens and typed outcomes. Pass paths, snapshots and IDs across these boundaries. |
-| ui.swing | MainWindow, tab and link views, Swing actions and prompt adapters. Translate UI actions into application requests. Marshal results onto the EDT and expose focus and selection by stable IDs. |
-| storage.session | SessionStore implements the lifecycle-facing storage port. Own qualified file handles, staged commits, rollback, startup reconciliation and durable transition effects. Keep transaction state and native handle types internal. |
-| storage.xml | SessionCodec validates and serializes 2.0 XML. LegacySessionReader recognizes and parses 1.0 XML, and LegacyConverter maps its data to the model and returns skipped entries. |
-| storage.recovery | RecoveryStore, capture scheduling and eligibility rules. Share a transaction ledger with SessionStore so commit decisions and backup retirement can be written together. |
-| storage.ledger | Internal ledger interface and candidate SQLite implementation. Store durable decisions, snapshot payloads and settings patches. Coordinate program-directory metadata writes. |
-| storage.settings | INI parsing, validation and publication, including replay of committed settings patches. |
-| platform.windows | Windows file, dialog, shell and console adapters. Keep JNA bindings or any JNI implementation private to this package. |
-| diagnostics | Independent sinks for operation notifications and filtered diagnostic logging. Publish data events through the application ports. |
+| Application root | `LinkManagerApp` resolves the program directory and starts the UI. `SessionServices` wires settings, storage and recovery to the same program directory. |
+| `model` | `SessionSnapshot` freezes a nonempty sequence of immutable tabs, sections and links. `LinkProjection` derives visible order without touching manual order. |
+| `model.target` | `LinkTarget` maps the four saved kinds to `PathTarget`, `WebTarget`, `ApplicationTarget` and `CommandTarget`. Only the application variant carries arguments and a working directory. |
+| `application.session` | `SessionManager`, `SessionStartup` and `SessionLifecycle` coordinate ownership and decisions. `SessionEditor` owns revisions and history. `SessionEditCommands` and `SessionValidator` apply and validate edits. `RecoveryCaptureWorker` schedules capture against editor revisions. |
+| `application.port` | `SessionStorage`, `RecoveryService`, `SettingsStore`, `FileDialogs` and `OperationEvents` separate application requests from adapters. `TargetLauncher` and `ConsoleBatch` reserve the execution contracts. |
+| `ui.swing` | `MainWindow` coordinates the view and Swing workers. `SessionPrompts` handles questions and delegates picker requests. `NotificationPane` follows new entries while retaining scrollback. Menu, editing, rendering and transfer classes share commands. |
+| `storage.session` | `SessionDestination` implements session acquisition and destination changes. `SessionStore` is the closeable session token. `SessionTransaction` handles durable writes. `RollbackJournal` reconciles historical records. |
+| `storage.xml` | `SessionReader` classifies current and legacy input. `LegacySessionV1` converts after consent. `SessionWriter` encodes 2.0 data. `DefaultSessionFactory` creates initial XML with fresh IDs. |
+| `storage.recovery` | `RecoveryStore` registers generations, stages and verifies XML, and publishes or retires captures. `RecoveryOwner` controls live leases and orphan claims. |
+| `storage.ledger` | `SaveLedger` and `RecoveryLedger` coordinate SQLite decisions, eligibility and committed settings patches. |
+| `storage.settings` | `StartupSettings` reads and publishes INI settings. Startup reads the configured path through `SettingsStore`. Write effects stay with the durable decision and replay path. |
+| `platform.windows` | `SessionFileLock` and `SessionDialogs` contain native bindings. Bind a displayed parent on the EDT and call the picker on a worker. |
 
-Dependency direction is UI to application to model. Application code invokes external services through its ports. Storage and Windows adapters implement those ports and depend on the model only where they exchange session data. Storage owns its low-level file and ledger contracts. Windows file bindings and the ledger implementation satisfy those contracts. The application root wires the implementations together. Keep the session store and recovery store independent of each other by sharing ledger contracts. Keep prompts in the UI and lifecycle orchestration in the application.
+### Ownership and dependency rules
 
-Use a closeable application session token to represent storage ownership. Switching transfers the candidate token to the controller only after successful completion, and closes the old token after the switch. The store closes failed candidates and manages native handles behind the token. Pass frozen snapshots and revisions to background workers. Controller state changes and UI callbacks are serialized on the EDT through an injected dispatcher so application tests can run without Swing.
+Swing calls application commands. Application code depends on the model and its own ports. The model is independent of Swing, XML, JNA and persistence. Keep persisted target text literal, including old values that predate current input validation. Validate new or changed targets without accessing a destination. The XML schema and command argument boundaries remain unchanged.
 
-Start with model and application tests that use immutable snapshots, fake ports and a controllable clock. Mirror packages under the test source tree. Keep XML fixture tests separate from Windows integration tests. Use sanitized legacy XML and controlled launch targets in the repository. Run exclusivity, console behavior and crash-boundary verification against the real Windows adapters and packaged runtime. Prototype JNA and SQLite JDBC behind the corresponding interfaces before fixing the final dependencies.
+Keep each acquired token with its originating storage service. Transfer the candidate after successful preparation and close unused handles on cancellation and failure. During a switch, retain the previous owner until publication. Hold an orphan claim through retries. Decline retires it durably, recovery consumes it at destination commit, and cancellation releases the claim without retirement.
 
-The 2.0 responsibilities define the initial class layout. The supplied 1.0 code confirms this split. CustomLink extends JLabel and combines mutable link fields with launch dispatch. CustomTabList extends JTabbedPane and reads and writes XML directly from Swing list models. Use the XML and launch behaviors as compatibility references. Keep the 2.0 link model, session codec and launch adapters in their separate packages.
+Keep scheduling in the application because it observes revision timing and coalesces edits. Storage owns staging, verification and durable metadata. Operation messages originate on the calling thread. Swing marshals worker messages to the EDT and filters notifications from superseded sessions. Editing callbacks run synchronously on the EDT.
+
+### Planned extensions
+
+Use `application.launch` for visible-order dispatch and activity tracking, and implement `TargetLauncher` and `ConsoleBatch` in `platform.windows`. An accepted dispatch without a completion handle has unknown status. Console submission ends separately from execution. No launcher is connected to the editing controls yet. Add the filtered diagnostic sink in `diagnostics` independently of UI notifications. Offline help, full settings editing and portable packaging remain release work.
+
+See the [test strategy](TEST_STRATEGY.md) for portable checks, Windows integration checks and manual acceptance.
 
 ## Model, editing, and undo
 
@@ -54,6 +61,16 @@ Use manual order as the source for all projections. Custom displays that order. 
 Make folder drop one history entry after asynchronous enumeration of immediate files. Sort incoming files deterministically before insertion, retain the tab sort, and apply the folder name only if the tab is empty and still automatically named at application time. Reject stale drop results if the session or destination has changed. Treat multiselect moves/deletes, clearing a tab, and last-tab deletion with default replacement as one edit each. Keep link and header selections mutually exclusive. Drive context menus and buttons from clicked row, current selection and available destinations. Render each link row with the name only and keep any optional selection checkbox interactive. **Edit Link Target** opens a Swing dialog prefilled with the current target for the selected link. Apply accepted changes through the existing reversible edit flow. Use the same actions for all entry points. A slow second name click starts inline edit. Scope list shortcuts to the focused non-editing list and reset consecutive Ctrl+A when focus, tab, selection, or intervening command changes. Test the exact menus and shortcut mapping against the functional table. Warn and obtain confirmation before irreversible user actions, including destructive overwrite and discard where the existing confirmation can communicate irreversibility.
 
 Keep `opening`, `saved`, and `working` snapshots with structural sharing. Each accepted edit, Undo or Redo advances a monotonic in-memory revision. Keep the prior state in the undo stack for each successful reversible edit. Undo and Redo transfer the current snapshot and action description to the opposite stack before publishing the restored snapshot. A new edit clears Redo. Undo All confirms, restores opening and clears both stacks. Save advances only saved to the confirmed snapshot, keeping opening and both history stacks. Pending state uses persisted model equality with saved, ignoring commit metadata. Undo or Undo All that restores a different persisted state requires confirmation before writing. Changing sessions resets history and assigns a new generation. Launch tracking remains independent of edits and Undo.
+
+### Swing editing behavior
+
+MainWindow owns Swing focus, menu state, selection and incremental refresh. SessionMenuBuilder creates the menu bar, context menus and keyboard commands. SessionEditingController captures the selected rows and revision before prompting. LinkDialog collects typed targets with one literal value per APP argument. InlineRenameEditor overlays a temporary field after two clicks on the same item 500–1,600 ms apart. Enter accepts, Escape or focus loss cancels. Duplicate names are allowed. Destination pickers include ordinal numbers.
+
+SessionEditCommands resolves manual anchors against one immutable revision. Use `editor.commands(tabIndex)` once per operation. SessionValidator checks names, XML characters and link targets without accessing the destination. A flattened list of headers and links supports split, merge, boundary relocation and insertion. Rebuilding the list creates Default only when a leading link requires it. Cross-tab moves append in source display order. SessionEditor.edit publishes the complete change once. Existing revision, baseline, recovery and transaction mechanisms handle it like a link reorder. SessionRow uses LinkProjection.visibleLinks for projection. New identifiers are UUIDs. Selection restoration prefers persisted IDs and falls back to reference identity for anonymous rows in older sessions.
+
+The list accepts Ctrl+G and the existing S for Add Section, Ctrl+L for Add Link, Ctrl+A for staged selection and Delete for confirmed link deletion. The menu displays Ctrl+G. Ctrl+Z, Ctrl+Y and Ctrl+R retain their session meanings outside editable fields. Section removal uses the section popup. Add Tab uses the clicked or active tab, with append available on blank tab-strip space. Generated names use the first unused Tab N starting at 1.
+
+A drop accepts one folder. Immediate regular files, including .lnk files, use the full filename and absolute PATH. Sort incoming names case-insensitively with a case-sensitive tie break. Skip directories and symbolic links. An empty folder creates no history. Use the preceding row as the manual anchor or append when absent. Only a tab with zero sections and an automatic name takes the folder name. A hidden or disabled destination or changed revision cancels publication. Import does not dispatch any target.
 
 ## Session lifecycle
 
@@ -268,13 +285,3 @@ Build from a pinned source revision with a pinned Java 8 toolchain, build wrappe
 - Qualify which interrupted writes a second installation can detect without the original journal and which prior sessions it can independently verify. Inject blocked and interrupted rollback, including temporary loss of access, and verify exact restoration when access returns.
 - Confirm relative-target behavior if the legacy fixtures contain relative paths. Saving a recovered or converted session to a different directory can change what a session-relative path resolves to. Establish the legacy resolution rule and verify preserved launch behavior before fixing that mapping.
 - Use the supplied 1.0 template and populated file for the observed mapping. Use the supplied legacy writer and launcher as the reference for synthetic fixture cases. Verify command decoding and dispatch against harmless Windows targets before claiming complete conversion coverage.
-
-## Phase 6 editing implementation
-
-MainWindow owns Swing focus, menu state, selection and incremental refresh. SessionMenuBuilder creates the menu bar, context menus and keyboard commands. SessionEditingController captures the selected rows and revision before prompting. LinkDialog collects typed targets with one literal value per APP argument. InlineRenameEditor overlays a temporary field after two clicks on the same item 500–1,600 ms apart. Enter accepts, Escape or focus loss cancels. Duplicate names are allowed. Destination pickers include ordinal numbers.
-
-SessionEditCommands resolves manual anchors against one immutable revision. Use `editor.commands(tabIndex)` once per operation. SessionValidator checks names, XML characters and link targets without accessing the destination. A flattened list of headers and links supports split, merge, boundary relocation and insertion. Rebuilding the list creates Default only when a leading link requires it. Cross-tab moves append in source display order. SessionEditor.edit publishes the complete change once. Existing revision, baseline, recovery and transaction mechanisms handle it like a link reorder. SessionRow uses SessionEditCommands.visibleLinks for projection. New identifiers are UUIDs. Selection restoration prefers persisted IDs and falls back to reference identity for anonymous rows in older sessions.
-
-The list accepts Ctrl+G and the existing S for Add Section, Ctrl+L for Add Link, Ctrl+A for staged selection and Delete for confirmed link deletion. The menu displays Ctrl+G. Ctrl+Z and Ctrl+R retain their session meanings outside editable fields. Section removal uses the section popup. Add Tab uses the clicked or active tab, with append available on blank tab-strip space. Generated names use the first unused Tab N starting at 1.
-
-A drop accepts one folder. Immediate regular files, including .lnk files, use the full filename and absolute PATH. Sort incoming names case-insensitively with a case-sensitive tie break. Skip directories and symbolic links. An empty folder creates no history. Use the preceding row as the manual anchor or append when absent. Only a tab with zero sections and an automatic name takes the folder name. A hidden or disabled destination or changed revision cancels publication. Import does not dispatch any target.

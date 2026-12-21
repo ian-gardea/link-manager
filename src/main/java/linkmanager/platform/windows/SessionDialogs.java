@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import linkmanager.application.port.FileDialogs;
 
 /** Native Unicode common dialogs for startup and runtime. Invoke on a non-EDT worker. */
 public final class SessionDialogs {
@@ -49,13 +50,19 @@ public final class SessionDialogs {
         public int reservedSize, flagsEx;
     }
 
+    /** Capture a displayed window's handle on the EDT. Startup has no parent. */
+    public static FileDialogs bind(java.awt.Window parent) {
+        Pointer owner = parent == null ? null : Native.getWindowPointer(parent);
+        return (save, title, directory) -> choose(save, title, owner, directory);
+    }
+
     /** Return null on cancellation. The dialog must never create a test file or approve an overwrite. */
     public static Path choose(boolean save, String title) throws IOException {
         return choose(save, title, null, null);
     }
 
     /** Use the live frame HWND for native modality and start near the current session. */
-    public static Path choose(boolean save, String title, Pointer owner, Path directory) throws IOException {
+    private static Path choose(boolean save, String title, Pointer owner, Path directory) throws IOException {
         Options options = new Options();
         options.owner = owner;
         options.capacity = 32768;

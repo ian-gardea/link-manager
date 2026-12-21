@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import linkmanager.SessionServices;
 import linkmanager.application.session.SessionManager;
 import linkmanager.application.session.SessionStartup;
 import linkmanager.model.Tab;
@@ -26,6 +27,8 @@ import linkmanager.storage.ledger.RecoveryLedger;
 import linkmanager.storage.recovery.RecoveryOwner;
 import linkmanager.storage.recovery.RecoveryStore;
 import linkmanager.storage.settings.StartupSettings;
+import linkmanager.storage.xml.SessionReader;
+import linkmanager.storage.xml.SessionWriter;
 
 /** Scripted startup choices with real Windows handle contention and process interruption. */
 public final class StartupCheck {
@@ -142,7 +145,7 @@ public final class StartupCheck {
     }
 
     private static void run(Path program, Script script, Path expected, String name) throws Exception {
-        try (SessionManager manager = SessionStartup.start(program, script)) {
+        try (SessionManager manager = SessionServices.start(program, script)) {
             if (expected == null) {
                 assert manager == null;
             } else {
@@ -271,7 +274,7 @@ public final class StartupCheck {
         assert Arrays.equals(input.getBytes(StandardCharsets.UTF_8), Files.readAllBytes(source));
         List<Tab> tabs = SessionReader.read(new ByteArrayInputStream(Files.readAllBytes(target)));
         assert tabs.size() == 2 && tabs.get(0).sections.get(0).name.equals("Default");
-        assert tabs.get(0).sections.get(1).links.get(0).target.equals("echo %20");
+        assert tabs.get(0).sections.get(1).links.get(0).target.value.equals("echo %20");
         System.out.println("Passed conversion consent, source preservation, mapping and summary");
     }
 

@@ -4,17 +4,18 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import linkmanager.application.session.SessionEditor;
-import linkmanager.model.Section;
-import java.util.Collections;
 import java.util.Arrays;
+import java.util.Collections;
 import java.util.List;
 import javax.swing.JList;
 import javax.swing.SwingUtilities;
+import linkmanager.application.session.SessionEditor;
 import linkmanager.model.Link;
+import linkmanager.model.Section;
 import linkmanager.model.Tab;
+import linkmanager.model.target.ApplicationTarget;
 import linkmanager.storage.session.SessionStore;
-import linkmanager.storage.session.SessionReader;
+import linkmanager.storage.xml.SessionReader;
 
 /** Standalone regression check. Run with java -ea using the main and test classes. */
 public final class LinkOrderCheck {
@@ -68,11 +69,12 @@ public final class LinkOrderCheck {
                 editor.save();
                 List<Tab> reopened = SessionReader.read(new java.io.ByteArrayInputStream(store.contents()));
                 assert reopened.get(1).name.equals("Other");
-                assert reopened.get(0).sections.get(0).links.get(0).target.equals("a&b");
+                assert reopened.get(0).sections.get(0).links.get(0).target.value.equals("a&b");
                 List<Link> moved = reopened.get(0).sections.get(1).links;
                 assert moved.size() == 2 && moved.get(1).id.equals("a");
-                assert moved.get(0).arguments.equals(Arrays.asList("", "two words"));
-                assert moved.get(0).workingDirectory.equals("dir");
+                ApplicationTarget app = (ApplicationTarget) moved.get(0).target;
+                assert app.arguments.equals(Arrays.asList("", "two words"));
+                assert app.workingDirectory.equals("dir");
                 assert !editor.hasPendingChanges();
                 editor.undoAll();
                 assert editor.hasPendingChanges();
@@ -115,8 +117,8 @@ public final class LinkOrderCheck {
         editor.undo();
         assert changes.get(2).equals("Undid \"Link Renamed & edited renamed to " + link.name + "\"");
         assert editor.hasPendingChanges();
-        editor.commands(0).updateLinkTarget(renamed, renamed.links.get(0), "APP", "new.exe",
-                Arrays.asList("", "a & b", "  spaced  "), "new directory");
+        editor.commands(0).updateLinkTarget(renamed, renamed.links.get(0), new ApplicationTarget("new.exe",
+                Arrays.asList("", "a & b", "  spaced  "), "new directory"));
         Section empty = editor.tabs().get(0).sections.get(1);
         Link added = new Link("new", "New", "CMD", " echo <x>\r\n ", Collections.emptyList(), null);
         boolean inserted = editor.commands(0).insert(empty, Collections.singletonList(added), null);
@@ -130,7 +132,7 @@ public final class LinkOrderCheck {
         Tab tab = editor.tabs().get(0);
         assert tab.sections.get(0).links.size() == 1;
         assert tab.sections.get(0).links.get(0).name.equals("Renamed & edited");
-        assert tab.sections.get(0).links.get(0).target.equals("new.exe");
+        assert tab.sections.get(0).links.get(0).target.value.equals("new.exe");
         assert tab.sections.get(1).links.get(0).equals(added);
         editor.undo();
         assert changes.get(changes.size() - 1).equals("Undid \"" + rename + "\"");

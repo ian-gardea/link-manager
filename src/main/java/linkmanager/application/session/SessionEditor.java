@@ -3,10 +3,11 @@ package linkmanager.application.session;
 import java.io.IOException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Deque;
 import java.util.List;
 import java.util.function.Consumer;
+import linkmanager.application.port.OperationEvents;
+import linkmanager.model.SessionSnapshot;
 import linkmanager.model.Tab;
 
 /**
@@ -26,30 +27,33 @@ public final class SessionEditor {
         public final long number;
         public final List<Tab> tabs;
 
-        private Revision(String generation, long number, List<Tab> tabs) {
+        private final SessionSnapshot contents;
+
+        private Revision(String generation, long number, SessionSnapshot snapshot) {
             this.generation = generation;
             this.number = number;
-            this.tabs = tabs;
+            this.contents = snapshot;
+            this.tabs = snapshot.tabs;
         }
     }
 
     private static final class HistoryEntry {
-        final List<Tab> snapshot;
+        final SessionSnapshot snapshot;
         final String description;
 
-        HistoryEntry(List<Tab> snapshot, String description) {
+        HistoryEntry(SessionSnapshot snapshot, String description) {
             this.snapshot = snapshot;
             this.description = description;
         }
     }
 
     private final SaveAction persistence;
-    private final List<Tab> opening;
+    private final SessionSnapshot opening;
     private final Deque<HistoryEntry> undoStack = new ArrayDeque<>();
     private final Deque<HistoryEntry> redoStack = new ArrayDeque<>();
-    private final List<Consumer<String>> listeners = new ArrayList<>();
-    private volatile List<Tab> current;
-    private volatile List<Tab> saved;
+    private final List<OperationEvents> listeners = new ArrayList<>();
+    private volatile SessionSnapshot current;
+    private volatile SessionSnapshot saved;
     private volatile Revision revision;
     private volatile Consumer<Revision> recovery = ignored -> { };
     private long savedRevision;
@@ -62,7 +66,7 @@ public final class SessionEditor {
     /** Adopt the generation already committed with a destination write. */
     SessionEditor(List<Tab> tabs, SaveAction persistence, String generation) {
         this.persistence = persistence;
-        current = saved = opening = Collections.unmodifiableList(new ArrayList<>(tabs));
+        current = saved = opening = new SessionSnapshot(tabs);
         revision = new Revision(generation, 0, current);
     }
 
@@ -78,11 +82,11 @@ public final class SessionEditor {
 
     /** Returns an immutable snapshot in manual order. */
     public List<Tab> tabs() {
-        return current;
+        return current.tabs;
     }
 
     /** Registers a synchronous callback for edits and history changes. */
-    public void onChange(Consumer<String> listener) {
+    public void onChange(OperationEvents listener) {
         listeners.add(listener);
     }
 
@@ -120,25 +124,23 @@ public final class SessionEditor {
     }
 
     boolean edit(String message, Consumer<List<Tab>> command) {
-        List<Tab> draft = new ArrayList<>(current);
+        List<Tab> draft = new ArrayList<>(current.tabs);
         command.accept(draft);
-        if (draft.isEmpty() || draft.contains(null)) {
-            throw new IllegalArgumentException("A session requires at least one valid tab.");
-        }
-        if (draft.equals(current)) {
+        if (draft.equals(current.tabs)) {
             return false;
         }
+        SessionSnapshot next = new SessionSnapshot(draft);
         redoStack.clear();
         undoStack.push(new HistoryEntry(current, message));
-        publish(message, Collections.unmodifiableList(new ArrayList<>(draft)));
+        publish(message, next);
         return true;
     }
 
-    private void publish(String message, List<Tab> next) {
+    private void publish(String message, SessionSnapshot next) {
         current = next;
         revision = new Revision(revision.generation, revision.number + 1, next);
         recovery.accept(revision);
-        listeners.forEach(listener -> listener.accept(message));
+        listeners.forEach(listener -> listener.publish(message));
     }
 
     /** Reverses one command, including an edit already saved. */
@@ -175,9 +177,9 @@ public final class SessionEditor {
         if (!snapshot.generation.equals(revision.generation) || snapshot.number < savedRevision) {
             throw new IOException("The confirmed revision is no longer current.");
         }
-        if (!snapshot.tabs.equals(saved)) {
+        if (!snapshot.contents.equals(saved)) {
             persistence.save(snapshot.tabs, snapshot.generation, snapshot.number);
-            saved = snapshot.tabs;
+            saved = snapshot.contents;
             savedRevision = snapshot.number;
             Revision latest = revision;
             if (latest.number > snapshot.number) {

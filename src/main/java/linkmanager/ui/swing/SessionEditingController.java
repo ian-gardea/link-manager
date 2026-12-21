@@ -144,8 +144,7 @@ final class SessionEditingController {
             case "Edit Link Target":
                 Link changed = new LinkDialog().show(tabs, row.link);
                 if (changed != null && changed != row.link && before == editor.revision()) {
-                    edits.updateLinkTarget(row.section, row.link, changed.targetType, changed.target,
-                            changed.arguments, changed.workingDirectory);
+                    edits.updateLinkTarget(row.section, row.link, changed.target);
                 }
                 break;
             case "Delete Selected Links":
