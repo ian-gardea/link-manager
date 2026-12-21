@@ -156,7 +156,7 @@ public final class SessionEditor {
     /** Renaming a tab explicitly turns off automatic naming. */
     public void renameTab(int index, String name) {
         Tab tab = current.get(index);
-        edit(tabs -> tabs.set(index, new Tab(tab.id, name, false, tab.sort, tab.sections)));
+        edit(tabs -> tabs.set(index, new Tab(tab.id, SessionEdits.name(name), false, tab.sort, tab.sections)));
     }
 
     /** Resolve retained references by stable ID after intervening edits. Older files can lack IDs. */
@@ -192,21 +192,22 @@ public final class SessionEditor {
 
     /** Renames a link without changing any target fields. */
     public void renameLink(int index, Section section, Link link, String name) {
-        updateLink(index, section, link, old -> new Link(old.id, name, old.targetType, old.target,
+        updateLink(index, section, link, old -> new Link(old.id, SessionEdits.name(name), old.targetType, old.target,
                 old.arguments, old.workingDirectory));
     }
 
     /** Replaces all target fields, including APP arguments and the optional working directory. */
     public void updateLinkTarget(int index, Section section, Link link, String type, String target,
             List<String> arguments, String directory) {
-        updateLink(index, section, link, old -> new Link(old.id, old.name, type, target, arguments, directory));
+        updateLink(index, section, link, old -> SessionEdits.validate(
+                new Link(old.id, old.name, type, target, arguments, directory)));
     }
 
     /** Inserts at a manual position, leaving the tab's display sort unchanged. */
     public void addLink(int index, Section section, int position, Link link) {
         editSection(index, section, original -> {
             List<Link> links = new ArrayList<>(original.links);
-            links.add(position, link);
+            links.add(position, SessionEdits.validate(link));
             return new Section(original.id, original.name, links);
         });
     }

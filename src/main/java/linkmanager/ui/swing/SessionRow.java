@@ -17,6 +17,15 @@ final class SessionRow {
         this.link = link;
     }
 
+    /** Manual insertion anchor for this projected row. */
+    Object item() {
+        return link == null ? section : link;
+    }
+
+    String id() {
+        return link == null ? section.id : link.id;
+    }
+
     /** Builds the visible rows from one immutable tab without changing its manual order. */
     static DefaultListModel<SessionRow> rows(Tab tab) {
         DefaultListModel<SessionRow> rows = new DefaultListModel<>();

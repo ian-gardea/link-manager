@@ -6,7 +6,7 @@ import javax.swing.DefaultListCellRenderer;
 import javax.swing.JList;
 import linkmanager.model.Link;
 
-/** Renders section headers and the existing link name and target display. */
+/** Renders section headers and link names. */
 final class LinkCellRenderer extends DefaultListCellRenderer {
     LinkCellRenderer() {
         putClientProperty("html.disable", Boolean.TRUE);
@@ -23,10 +23,6 @@ final class LinkCellRenderer extends DefaultListCellRenderer {
             setFont(getFont().deriveFont(Font.BOLD));
             return this;
         }
-        String target = link.target;
-        if (!link.arguments.isEmpty()) {
-            target += " " + String.join(" ", link.arguments);
-        }
-        return super.getListCellRendererComponent(list, link.name + "  —  " + target, index, selected, hasFocus);
+        return super.getListCellRendererComponent(list, link.name, index, selected, hasFocus);
     }
 }
