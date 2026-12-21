@@ -34,14 +34,14 @@ public final class TransactionCheck {
 
     private static SessionEditor edit(SessionStore store) {
         SessionEditor editor = new SessionEditor(store.initialTabs(), store::save);
-        editor.renameTab(0, EDIT);
+        editor.commands(0).renameTab(EDIT);
         return editor;
     }
 
     /** Deny the first request only. Retry must succeed without losing history. */
     private static void failure(Path root, String point) throws Exception {
         Path path = root.resolve("custom.xml");
-        byte[] original = DefaultSession.contents();
+        byte[] original = DefaultSessionFactory.contents();
         Files.write(path, original);
         SessionFileLock.WriteProbe probe = new SessionFileLock.WriteProbe() {
             private boolean armed = true;
@@ -120,7 +120,7 @@ public final class TransactionCheck {
     /** Verify restoration or commit, independent candidate publication and idempotent reopen. */
     private static void interruption(Path root, String point) throws Exception {
         Path path = root.resolve("custom.xml");
-        byte[] prior = DefaultSession.contents();
+        byte[] prior = DefaultSessionFactory.contents();
         Files.write(path, prior);
         halt(root, point, false);
         boolean committed = point.equals("committed");
@@ -151,7 +151,7 @@ public final class TransactionCheck {
     /** Simulate independently lost metadata, foreign data, corruption and a second portable origin. */
     private static void divergent(Path root) throws Exception {
         Path path = root.resolve("custom.xml");
-        byte[] prior = DefaultSession.contents();
+        byte[] prior = DefaultSessionFactory.contents();
         Files.write(path, prior);
         halt(root, "before-commit", false);
         byte[] undecided = Files.readAllBytes(path);
@@ -165,7 +165,7 @@ public final class TransactionCheck {
         }
         Files.delete(other);
         Files.move(offline, database(root));
-        byte[] foreign = DefaultSession.contents();
+        byte[] foreign = DefaultSessionFactory.contents();
         Files.write(path, foreign);
         fails(() -> new SessionStore(root, path, false).close());
         assert Arrays.equals(foreign, Files.readAllBytes(path));
@@ -198,7 +198,7 @@ public final class TransactionCheck {
     /** Simulate the target device losing an already flushed write after the decision. */
     private static void lostCommit(Path root) throws Exception {
         Path path = root.resolve("custom.xml");
-        byte[] prior = DefaultSession.contents();
+        byte[] prior = DefaultSessionFactory.contents();
         Files.write(path, prior);
         halt(root, "committed", false);
         byte[] committed = Files.readAllBytes(path);
@@ -214,7 +214,7 @@ public final class TransactionCheck {
     /** A failed rollback must fence further writes until restoration can be verified. */
     private static void blocked(Path root) throws Exception {
         Path path = root.resolve("custom.xml");
-        byte[] prior = DefaultSession.contents();
+        byte[] prior = DefaultSessionFactory.contents();
         Files.write(path, prior);
         try (SessionStore store = new SessionStore(root, path, false, point -> {
             if (point.equals("before-commit") || point.equals("rollback-before-write")) {
@@ -236,13 +236,13 @@ public final class TransactionCheck {
     /** Compare both sides of an interruption with a shorter after image and a replaced object. */
     private static void replacement(Path root) throws Exception {
         Path path = root.resolve("custom.xml");
-        byte[] prior = Arrays.copyOf(DefaultSession.contents(), 8192);
-        Arrays.fill(prior, DefaultSession.contents().length, prior.length, (byte) ' ');
+        byte[] prior = Arrays.copyOf(DefaultSessionFactory.contents(), 8192);
+        Arrays.fill(prior, DefaultSessionFactory.contents().length, prior.length, (byte) ' ');
         Files.write(path, prior);
         halt(root, "body-flush", false);
         Path original = root.resolve("renamed.xml");
         Files.move(path, original);
-        byte[] replacement = DefaultSession.contents();
+        byte[] replacement = DefaultSessionFactory.contents();
         Files.write(path, replacement);
         fails(() -> new SessionStore(root, path, false).close());
         assert Arrays.equals(replacement, Files.readAllBytes(path));
@@ -253,7 +253,7 @@ public final class TransactionCheck {
 
     /** A delayed checkpoint cannot reverse the decision or lose edits made after confirmation. */
     private static void checkpoint(Path root) throws Exception {
-        Path path = Files.write(root.resolve("custom.xml"), DefaultSession.contents());
+        Path path = Files.write(root.resolve("custom.xml"), DefaultSessionFactory.contents());
         try (SessionStore store = new SessionStore(root, path, false, point -> {
             if (point.equals("committed")) {
                 throw new IOException("Checkpoint unavailable");
@@ -262,7 +262,7 @@ public final class TransactionCheck {
             SessionEditor editor = edit(store);
             editor.save();
             assert !editor.hasPendingChanges() && store.warning() != null;
-            editor.renameTab(0, "Second");
+            editor.commands(0).renameTab("Second");
             editor.save();
         }
         try (SessionStore store = new SessionStore(root, path, false)) {
@@ -279,8 +279,8 @@ public final class TransactionCheck {
 
     /** Two owners share ledger publication but never wait on a target under the metadata gate. */
     private static void concurrent(Path root) throws Exception {
-        Path a = Files.write(root.resolve("a.xml"), DefaultSession.contents());
-        Path b = Files.write(root.resolve("b.xml"), DefaultSession.contents());
+        Path a = Files.write(root.resolve("a.xml"), DefaultSessionFactory.contents());
+        Path b = Files.write(root.resolve("b.xml"), DefaultSessionFactory.contents());
         try (SessionStore first = new SessionStore(root, a, false);
                 SessionStore second = new SessionStore(root, b, false)) {
             SessionEditor one = edit(first);

@@ -11,7 +11,7 @@ import linkmanager.storage.recovery.RecoveryStore;
  * One pending sample and one in-flight stage per generation. Only queue operations take
  * this monitor. The EDT never serializes XML, waits on SQLite or joins a worker.
  */
-final class CaptureWorker {
+final class RecoveryCaptureWorker {
     private static final long INTERVAL = TimeUnit.SECONDS.toNanos(2);
     private final ScheduledThreadPoolExecutor worker = new ScheduledThreadPoolExecutor(1, task -> {
         Thread thread = new Thread(task, "session-recovery");
@@ -27,7 +27,7 @@ final class CaptureWorker {
     private ScheduledFuture<?> scheduled;
     private boolean stopped;
 
-    CaptureWorker(SessionEditor editor, RecoveryStore store, Consumer<String> notify) {
+    RecoveryCaptureWorker(SessionEditor editor, RecoveryStore store, Consumer<String> notify) {
         this.store = store;
         this.notify = notify;
         generation = editor.revision().generation;

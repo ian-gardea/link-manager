@@ -1,8 +1,8 @@
 package linkmanager.ui.swing;
 
+import linkmanager.application.session.SessionValidator;
 import java.util.*;
 import javax.swing.*;
-import linkmanager.application.session.SessionEdits;
 import linkmanager.model.Link;
 
 /** Collects literal targets on the EDT. Each APP argument has its own editable row. */
@@ -99,7 +99,7 @@ final class LinkDialog {
                         old == null ? name.getText() : old.name, (String) type.getSelectedItem(), target.getText(),
                         executable ? Collections.list(arguments.elements()) : Collections.emptyList(),
                         executable && !directory.getText().isEmpty() ? directory.getText() : null);
-                return result.equals(old) ? old : SessionEdits.validate(result);
+                return result.equals(old) ? old : SessionValidator.validate(result);
             } catch (IllegalArgumentException invalid) {
                 JOptionPane.showMessageDialog(parent, invalid.getMessage());
             }

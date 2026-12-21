@@ -21,6 +21,11 @@ public final class Section {
         this.links = Collections.unmodifiableList(new ArrayList<>(links));
     }
 
+    /** Copy with a new saved order. */
+    public Section withLinks(List<Link> links) {
+        return new Section(id, name, links);
+    }
+
     /** Compares all persisted fields so reverting an edit clears pending changes. */
     @Override
     public boolean equals(Object value) {

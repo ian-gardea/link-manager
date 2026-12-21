@@ -46,48 +46,48 @@ public final class EditingCheck {
         List<Section> sections = e.tabs().get(0).sections;
         Section first = sections.get(0);
         Link one = first.links.get(0);
-        SessionEdits stale = new SessionEdits(e,0);
-        check(e, () -> new SessionEdits(e,0).addTab(1));
+        SessionEditCommands stale = e.commands(0);
+        check(e, () -> e.commands(0).addTab(1));
         assert !stale.clear();
-        check(e, () -> new SessionEdits(e,0).deleteTab());
-        check(e, () -> new SessionEdits(e,0).clear());
-        check(e, () -> e.renameTab(0,"雪 & < >"));
-        check(e, () -> new SessionEdits(e,0).addSection(one,"Split"));
-        check(e, () -> e.editSection(0, first, s -> new Section(s.id,"Renamed",s.links)));
-        check(e, () -> new SessionEdits(e,0).boundary(sections.get(1),one,false));
+        check(e, () -> e.commands(0).deleteTab());
+        check(e, () -> e.commands(0).clear());
+        check(e, () -> e.commands(0).renameTab("雪 & < >"));
+        check(e, () -> e.commands(0).addSection(one,"Split"));
+        check(e, () -> e.commands(0).editSection(first, s -> new Section(s.id,"Renamed",s.links)));
+        check(e, () -> e.commands(0).boundary(sections.get(1),one,false));
         for (boolean merge : new boolean[]{true,false}) {
             check(e, () -> {
-                new SessionEdits(e,0).deleteSections(Arrays.asList(first,sections.get(1),sections.get(3)),merge);
+                e.commands(0).deleteSections(Arrays.asList(first,sections.get(1),sections.get(3)),merge);
                 List<Section> result = e.tabs().get(0).sections;
                 assert result.size() == (merge ? 3 : 2);
                 assert result.get(0).links.size() == (merge ? 6 : 3);
                 assert result.get(0).name.equals(merge ? "Default" : "Duplicate");
             });
         }
-        check(e, () -> new SessionEdits(e,0).sort("NAME"));
-        check(e, () -> new SessionEdits(e,0).sort("TYPE"));
-        check(e, () -> e.renameLink(0, first, one,"Duplicate"));
-        check(e, () -> e.deleteLinks(0, first.links));
-        check(e, () -> new SessionEdits(e,0).move(first.links,1,null));
-        check(e, () -> new SessionEdits(e,0).move(first.links,1,e.tabs().get(1).sections.get(0)));
-        check(e, () -> e.moveLinks(0, first.links,sections.get(1),null));
+        check(e, () -> e.commands(0).sort("NAME"));
+        check(e, () -> e.commands(0).sort("TYPE"));
+        check(e, () -> e.commands(0).renameLink(first, one,"Duplicate"));
+        check(e, () -> e.commands(0).deleteLinks(first.links));
+        check(e, () -> e.commands(0).move(first.links,1,null));
+        check(e, () -> e.commands(0).move(first.links,1,e.tabs().get(1).sections.get(0)));
+        check(e, () -> e.commands(0).moveLinks(first.links,sections.get(1),null));
         for (Link target : Arrays.asList(new Link("path","雪","PATH","other path",Collections.emptyList(),null),
                 new Link("web","雪","WEB","https://example.org/?a=1&b=2",Collections.emptyList(),null),
                 new Link("app","雪","APP","a b.exe",Arrays.asList("", "\"x\"", "  y "),"dir name"),
                 new Link("cmd","雪","CMD"," echo \"x\" | find & echo > out ",Collections.emptyList(),null))) {
-            check(e, () -> new SessionEdits(e,0).insert(first,Collections.singletonList(target),null));
-            check(e, () -> e.updateLinkTarget(0,first,one,target.targetType,target.target,
+            check(e, () -> e.commands(0).insert(first,Collections.singletonList(target),null));
+            check(e, () -> e.commands(0).updateLinkTarget(first,one,target.targetType,target.target,
                     target.arguments,target.workingDirectory));
         }
         try {
-            new SessionEdits(e,0).addSection(first,"  ");
+            e.commands(0).addSection(first,"  ");
             throw new AssertionError();
         } catch (IllegalArgumentException expected) {
             assert !e.canUndo();
         }
         for (String invalid : Arrays.asList("ftp://example.org","https://","https://bad host")) {
             try {
-                SessionEdits.validate(new Link("invalid","test","WEB",invalid,Collections.emptyList(),null));
+                SessionValidator.validate(new Link("invalid","test","WEB",invalid,Collections.emptyList(),null));
                 throw new AssertionError(invalid);
             } catch (IllegalArgumentException expected) {
                 assert !e.canUndo();
@@ -98,34 +98,34 @@ public final class EditingCheck {
         Section tied = new Section("tied","ties",Arrays.asList(lower,upper));
         for (String mode : Arrays.asList("NAME","TYPE","CUSTOM")) {
             Tab tab = new Tab("ties","ties",false,mode,Collections.singletonList(tied));
-            assert SessionEditor.visibleLinks(tab,tied).equals(tied.links);
+            assert SessionEditCommands.visibleLinks(tab,tied).equals(tied.links);
         }
         Path folder = Files.createDirectory(root.resolve("source"));
-        assert LinkDragHandler.enumerate(folder).isEmpty();
+        assert SessionTransferHandler.enumerate(folder).isEmpty();
         Files.createFile(Files.createDirectory(folder.resolve("nested")).resolve("ignored"));
         Files.createFile(folder.resolve("z ☃.txt"));
         Files.createFile(folder.resolve("A.lnk"));
-        List<Link> batch = LinkDragHandler.enumerate(folder);
+        List<Link> batch = SessionTransferHandler.enumerate(folder);
         assert batch.size() == 2 && batch.get(0).name.equals("A.lnk");
         for (int i = 0; i < 300; i++) Files.createFile(folder.resolve("file " + i));
-        assert LinkDragHandler.enumerate(folder).size() == 302;
+        assert SessionTransferHandler.enumerate(folder).size() == 302;
         try {
-            LinkDragHandler.enumerate(root.resolve("absent"));
+            SessionTransferHandler.enumerate(root.resolve("absent"));
             throw new AssertionError();
         } catch (NoSuchFileException expected) {
             assert !e.canUndo();
         }
         SessionEditor empty = new SessionEditor(Collections.singletonList(
                 new Tab("blank","Default",true,"TYPE",Collections.emptyList())),(a,b,c) -> {});
-        check(empty, () -> new SessionEdits(empty,0).deleteTab());
+        check(empty, () -> empty.commands(0).deleteTab());
         check(empty, () -> {
-            new SessionEdits(empty,0).insert(null,batch,"source");
+            empty.commands(0).insert(null,batch,"source");
             assert empty.tabs().get(0).name.equals("source");
             assert empty.tabs().get(0).sections.get(0).links.equals(batch);
         });
-        empty.renameTab(0,"Explicit");
+        empty.commands(0).renameTab("Explicit");
         empty.save();
-        new SessionEdits(empty,0).insert(null,batch,"source");
+        empty.commands(0).insert(null,batch,"source");
         assert empty.tabs().get(0).name.equals("Explicit");
         empty.save();
         empty.undo();
@@ -170,7 +170,7 @@ public final class EditingCheck {
         assert editor.revision() == original && list.getSelectedIndices().length == 2;
         list.setSelectedIndex(1);
         for (java.awt.event.MouseListener listener : list.getMouseListeners()) {
-            if (!(listener instanceof InlineRename)) continue;
+            if (!(listener instanceof InlineRenameEditor)) continue;
             for (int pass = 0; pass < 2; pass++) {
                 for (int click = 0; click < 2; click++) {
                     listener.mouseClicked(new java.awt.event.MouseEvent(list, java.awt.event.MouseEvent.MOUSE_CLICKED,
@@ -223,23 +223,23 @@ public final class EditingCheck {
         assert list.getSelectedIndices().length == 1;
         list.setSelectedIndex(1);
         start = System.nanoTime();
-        new SessionEdits(e,1).sort("NAME");
+        e.commands(1).sort("NAME");
         tabs.paintImmediately(tabs.getBounds());
         long sort = elapsed(start);
         assert ((SessionRow) list.getSelectedValue()).link.id.equals("s1-0-0");
         start = System.nanoTime();
-        new SessionEdits(e,1).insert(null,Collections.singletonList(link("added","New")),null);
+        e.commands(1).insert(null,Collections.singletonList(link("added","New")),null);
         long insert = elapsed(start);
         Section s = e.tabs().get(1).sections.get(0);
         start = System.nanoTime();
-        e.renameLink(1,s,s.links.get(0),"Renamed");
+        e.commands(1).renameLink(s,s.links.get(0),"Renamed");
         long rename = elapsed(start);
         start = System.nanoTime();
-        new SessionEdits(e,1).move(e.tabs().get(1).sections.get(0).links,2,null);
+        e.commands(1).move(e.tabs().get(1).sections.get(0).links,2,null);
         long move = elapsed(start);
         start = System.nanoTime();
         List<Section> sections = e.tabs().get(1).sections;
-        new SessionEdits(e,1).boundary(sections.get(2),sections.get(1).links.get(2),false);
+        e.commands(1).boundary(sections.get(2),sections.get(1).links.get(2),false);
         long boundary = elapsed(start);
         start = System.nanoTime();
         e.undo();
@@ -315,7 +315,7 @@ public final class EditingCheck {
                     String title = "Trial " + i;
                     SwingUtilities.invokeAndWait(() -> trial(frame[0],editor));
                     long start = System.nanoTime();
-                    SwingUtilities.invokeAndWait(() -> editor.renameTab(0,title));
+                    SwingUtilities.invokeAndWait(() -> editor.commands(0).renameTab(title));
                     RecoveryLedger ledger = new RecoveryLedger(root);
                     boolean found = false;
                     while (!found && elapsed(start) < 10000) {

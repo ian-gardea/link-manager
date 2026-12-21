@@ -62,7 +62,7 @@ public final class SessionDestination {
     public SessionStore switchTo(SessionStore active, Path selected, byte[] xml, String oldId, String nextId,
             Predicate<Path> overwrite, Predicate<Path> replaceActive) throws IOException {
         if (xml == null) {
-            xml = SessionWriter.encode(SessionReader.read(new java.io.ByteArrayInputStream(DefaultSession.contents())));
+            xml = SessionWriter.encode(SessionReader.read(new java.io.ByteArrayInputStream(DefaultSessionFactory.contents())));
         }
         return write(active, selected, xml, SaveLedger.SWITCH + oldId + "/" + nextId,
                 true, overwrite, replaceActive);

@@ -1,7 +1,6 @@
 package linkmanager.ui.swing;
 
 import java.awt.Dimension;
-import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.nio.file.Path;
@@ -14,7 +13,6 @@ import javax.swing.DropMode;
 import javax.swing.JFrame;
 import javax.swing.JList;
 import javax.swing.JMenu;
-import javax.swing.JMenuBar;
 import javax.swing.JMenuItem;
 import javax.swing.JOptionPane;
 import javax.swing.JPopupMenu;
@@ -29,7 +27,7 @@ import linkmanager.application.session.SessionLifecycle;
 import linkmanager.application.session.SessionLifecycle.Action;
 import linkmanager.application.session.SessionLifecycle.Decision;
 import linkmanager.application.session.SessionEditor;
-import linkmanager.application.session.SessionEdits;
+import linkmanager.application.session.SessionEditCommands;
 import linkmanager.application.session.SessionManager;
 
 /** Displays the session, its menu commands, and the read-only notification pane. */
@@ -39,6 +37,7 @@ public final class MainWindow extends JFrame {
     private final JMenu edit = new JMenu("Edit");
     private final JTabbedPane tabs = new JTabbedPane();
     private final List<JList<SessionRow>> linkLists = new ArrayList<>();
+    private final SessionMenuBuilder menus = new SessionMenuBuilder(this, tabs);
     private List<Tab> displayed;
     private final javax.swing.JButton delete = new javax.swing.JButton("Delete");
     private boolean refreshing;
@@ -77,12 +76,12 @@ public final class MainWindow extends JFrame {
         });
         tabs.putClientProperty("html.disable", Boolean.TRUE);
         rebuildTabs();
-        setJMenuBar(createMenuBar());
+        setJMenuBar(menus.createMenuBar(edit));
         tabs.addChangeListener(event -> {
             consecutive = false;
             refreshEditMenu();
         });
-        tabs.addMouseListener(new InlineRename(tabs, () -> editor));
+        tabs.addMouseListener(new InlineRenameEditor(tabs, () -> editor));
         tabs.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override public void focusGained(java.awt.event.FocusEvent event) { refreshEditMenu(); }
         });
@@ -93,8 +92,7 @@ public final class MainWindow extends JFrame {
                 JPopupMenu popup = new JPopupMenu();
                 JMenuItem append = new JMenuItem("Add Tab");
                 SessionEditor origin = editor;
-                SessionEdits edits =
-                        new SessionEdits(editor, tabs.getSelectedIndex());
+                SessionEditCommands edits = editor.commands(tabs.getSelectedIndex());
                 append.addActionListener(e -> {
                     if (!switching && origin == editor && edits.addTab(tabs.getTabCount())) {
                         tabs.setSelectedIndex(tabs.getTabCount() - 1);
@@ -103,7 +101,7 @@ public final class MainWindow extends JFrame {
                 popup.add(append);
                 popup.show(tabs, event.getX(), event.getY());
             } else {
-                createTabMenu(editor.tabs().get(index)).show(tabs, event.getX(), event.getY());
+                menus.createTabMenu(editor.tabs().get(index)).show(tabs, event.getX(), event.getY());
             }
         }));
 
@@ -115,7 +113,7 @@ public final class MainWindow extends JFrame {
         JSplitPane panes = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, notificationPane);
         panes.setResizeWeight(1.0);
         panes.setPreferredSize(new Dimension(800, 520));
-        delete.addActionListener(e -> invokeList("Delete Selected Links"));
+        delete.addActionListener(e -> menus.invokeList("Delete Selected Links"));
         javax.swing.JPanel bottom = new javax.swing.JPanel(new java.awt.BorderLayout());
         bottom.add(notificationPane);
         bottom.add(delete, java.awt.BorderLayout.EAST);
@@ -133,13 +131,13 @@ public final class MainWindow extends JFrame {
         tabs.removeAll();
         linkLists.clear();
         displayed = editor.tabs();
-        LinkCellRenderer renderer = new LinkCellRenderer();
+        SessionRowRenderer renderer = new SessionRowRenderer();
         for (Tab tab : editor.tabs()) {
             int index = linkLists.size();
             JList<SessionRow> links = new JList<>(SessionRow.rows(tab));
-            links.setTransferHandler(new LinkDragHandler(links, editor, index,
+            links.setTransferHandler(new SessionTransferHandler(links, editor, index,
                     message -> notifications.append("\n" + message)));
-            links.addMouseListener(new InlineRename(tabs, () -> editor));
+            links.addMouseListener(new InlineRenameEditor(tabs, () -> editor));
             links.addFocusListener(new java.awt.event.FocusAdapter() {
                 @Override public void focusLost(java.awt.event.FocusEvent event) { consecutive = false; }
                 @Override public void focusGained(java.awt.event.FocusEvent event) { refreshEditMenu(); }
@@ -177,7 +175,7 @@ public final class MainWindow extends JFrame {
             links.getAccessibleContext().setAccessibleName("Links");
             links.addMouseListener(new PopupListener(event -> {
                 if (tabs.getSelectedComponent() == linkPane) {
-                    createListMenu(event, links, editor.tabs().get(index), tabs.getTabCount() > 1)
+                    menus.createListMenu(event, links, editor.tabs().get(index), tabs.getTabCount() > 1)
                             .show(links, event.getX(), event.getY());
                 }
             }));
@@ -195,7 +193,7 @@ public final class MainWindow extends JFrame {
         if (index >= 0 && index < editor.tabs().size()) {
             JList<SessionRow> current = linkLists.get(index);
             delete.setEnabled(!current.isSelectionEmpty() && current.getSelectedValue().link != null);
-            populateEditMenu(edit, editor.tabs().get(index), linkLists.get(index), tabs.getTabCount() > 1);
+            menus.populateEditMenu(edit, editor.tabs().get(index), linkLists.get(index), tabs.getTabCount() > 1);
         }
     }
 
@@ -234,15 +232,8 @@ public final class MainWindow extends JFrame {
                 : "\nSaved session restored.");
     }
 
-    private JMenuItem action(String label, String shortcut, Runnable command) {
-        JMenuItem item = new JMenuItem(label);
-        item.setAccelerator(KeyStroke.getKeyStroke(shortcut));
-        item.addActionListener(event -> command.run());
-        return item;
-    }
-
     /** Restores an earlier immutable tab snapshot without writing to disk. */
-    private void undo(boolean all) {
+    void undo(boolean all) {
         consecutive = false;
         if (getFocusOwner() instanceof javax.swing.text.JTextComponent
                 && ((javax.swing.text.JTextComponent) getFocusOwner()).isEditable()) return;
@@ -276,7 +267,7 @@ public final class MainWindow extends JFrame {
     }
 
     /** One gate for menu accelerators and window closing, including nested modal event loops. */
-    private void request(Action action) {
+    void request(Action action) {
         if (busy) {
             return;
         }
@@ -351,206 +342,18 @@ public final class MainWindow extends JFrame {
         busy = false;
     }
 
-    private JMenuBar createMenuBar() {
-        JMenu file = new JMenu("File");
-        file.add(action("New", "ctrl N", () -> request(Action.NEW)));
-        file.add(action("Open", "ctrl O", () -> request(Action.OPEN)));
-        file.addSeparator();
-        file.add(action("Save", "ctrl S", () -> request(Action.SAVE)));
-        file.addSeparator();
-        file.add(action("Exit", "alt F4", () -> request(Action.EXIT)));
-
-        JMenu help = new JMenu("Help");
-        help.add(menuItem("About", null, null, null, Collections.emptyList()));
-        help.add(menuItem("Instructions", null, null, null, Collections.emptyList()));
-
-        JMenuBar bar = new JMenuBar();
-        bar.add(file);
-        bar.add(edit);
-        bar.add(help);
-        return bar;
-    }
-
-    /** Rebuilds Edit using the active tab and its selection, regardless of pane focus. */
-    private void populateEditMenu(JMenu edit, Tab tab, JList<SessionRow> links, boolean hasOtherTab) {
-        edit.removeAll();
-        edit.add(action("Undo", "ctrl Z", () -> undo(false))).setEnabled(editor.canUndo());
-        edit.add(action("Undo All", "ctrl R", () -> undo(true))).setEnabled(editor.canUndo());
-        edit.addSeparator();
-        if (tabs.isFocusOwner()) {
-            tabItems(edit.getPopupMenu(), tab);
-            addCreationItems(edit.getPopupMenu(), tab, null, Collections.emptyList(), links);
-            return;
-        }
-
-        int index = links.getLeadSelectionIndex();
-        if (!links.isSelectedIndex(index)) {
-            index = links.getSelectedIndex();
-        }
-        SessionRow row = index >= 0 ? links.getModel().getElementAt(index) : null;
-        List<SessionRow> selection = applicableSelection(links, index);
-        addListMenuItems(edit.getPopupMenu(), tab, row, selection, hasOtherTab, links);
-    }
-
-    private JPopupMenu createTabMenu(Tab tab) {
-        JPopupMenu menu = new JPopupMenu();
-        tabItems(menu, tab);
-        return menu;
-    }
-
-    private void tabItems(JPopupMenu menu, Tab tab) {
-        menu.add(menuItem("Rename Tab", null, tab, null, Collections.emptyList()));
-        menu.add(menuItem("Add Tab", null, tab, null, Collections.emptyList()));
-        menu.addSeparator();
-        menu.add(menuItem("Delete All Sections and Links", null, tab, null, Collections.emptyList()));
-        menu.add(menuItem("Delete Tab", null, tab, null, Collections.emptyList()));
-        JMenu sort = new JMenu("Sort");
-        javax.swing.ButtonGroup modes = new javax.swing.ButtonGroup();
-        for (String label : new String[]{"Custom", "Name", "Type"}) {
-            String mode = label.toUpperCase(java.util.Locale.ROOT);
-            javax.swing.JRadioButtonMenuItem option = new javax.swing.JRadioButtonMenuItem(label, mode.equals(tab.sort.isEmpty() ? "CUSTOM" : tab.sort));
-            modes.add(option);
-            SessionEditor origin = editor;
-            SessionEditor.Revision revision = origin.revision();
-            option.addActionListener(e -> {
-                if (!switching && origin == editor && revision == editor.revision()) {
-                    consecutive = false;
-                    new SessionEdits(editor, SessionEdits.indexOf(editor.tabs(), tab)).sort(mode);
-                }
-            });
-            sort.add(option);
-        }
-        menu.add(sort);
-    }
-
-    /** Selects the clicked row if needed and offers commands for its same-kind selection. */
-    private JPopupMenu createListMenu(MouseEvent event, JList<SessionRow> list, Tab tab, boolean hasOtherTab) {
-        int index = list.locationToIndex(event.getPoint());
-        if (index >= 0 && !list.getCellBounds(index, index).contains(event.getPoint())) {
-            index = -1;
-        }
-        if (index < 0) list.clearSelection();
-        if (index >= 0 && !list.isSelectedIndex(index)) {
-            list.setSelectedIndex(index);
-        }
-        SessionRow row = index >= 0 ? list.getModel().getElementAt(index) : null;
-        JPopupMenu menu = new JPopupMenu();
-        addListMenuItems(menu, tab, row, applicableSelection(list, index), hasOtherTab, null);
-        return menu;
-    }
-
-    /** Keeps only rows of the same kind as the clicked or focused row. */
-    private List<SessionRow> applicableSelection(JList<SessionRow> list, int index) {
-        if (!list.isSelectedIndex(index)) {
-            return Collections.emptyList();
-        }
-        SessionRow row = list.getModel().getElementAt(index);
-        List<SessionRow> selection = list.getSelectedValuesList();
-        selection.removeIf(selected -> (selected.link == null) != (row.link == null));
-        return selection;
-    }
-
-    /** Shares link-list commands between Edit and the popup. A null focus list denotes the popup. */
-    private void addListMenuItems(JPopupMenu menu, Tab tab, SessionRow row, List<SessionRow> selection,
-            boolean hasOtherTab, JList<SessionRow> focusList) {
-        boolean hasSelection = tab != null && row != null && !selection.isEmpty();
-        if (hasSelection) {
-            menu.add(menuItem(new ListShortcutMenuItem("Select All", focusList), "ctrl A", tab, row, selection));
-            if (row.link == null) {
-                menu.add(menuItem("Rename Section", null, tab, row, Collections.singletonList(row)));
-            } else {
-                menu.add(menuItem(new ListShortcutMenuItem("Run Selected Links", focusList),
-                        "R", tab, row, selection));
-                if (selection.size() == 1) {
-                    menu.add(menuItem("Rename Link", null, tab, row, selection));
-                    menu.add(menuItem("Edit Link Target", null, tab, row, selection));
-                }
-                if (hasOtherTab) {
-                    menu.add(menuItem("Move to Tab", null, tab, row, selection));
-                }
-            }
-        }
-        if (focusList != null) {
-            menu.addSeparator();
-            tabItems(menu, tab);
-        }
-        if (menu.getComponentCount() > 0) menu.addSeparator();
-        addCreationItems(menu, tab, row, selection, focusList);
-        if (hasSelection && (row.link != null || focusList == null)) {
-            menu.addSeparator();
-        }
-        if (hasSelection && row.link != null) {
-            menu.add(menuItem(new ListShortcutMenuItem("Delete Selected Links", focusList),
-                    "DELETE", tab, row, selection));
-        } else if (hasSelection && focusList == null) {
-            menu.add(menuItem("Delete Section and Merge", null, tab, row, selection));
-            menu.add(menuItem("Delete Section and Links", null, tab, row, selection));
-        }
-    }
-
-    private void addCreationItems(JPopupMenu menu, Tab tab, SessionRow row, List<SessionRow> selection,
-            JList<SessionRow> focusList) {
-        menu.add(menuItem(new ListShortcutMenuItem("Add Link", focusList), "ctrl L", tab, row, selection));
-        menu.add(menuItem(new ListShortcutMenuItem("Add Section", focusList), "ctrl G", tab, row, selection));
-    }
-
-    private JMenuItem menuItem(String command, String shortcut, Tab tab, SessionRow row,
-            List<SessionRow> selection) {
-        return menuItem(new JMenuItem(command), shortcut, tab, row, selection);
-    }
-
-    private JMenuItem menuItem(JMenuItem item, String shortcut, Tab tab, SessionRow row,
-            List<SessionRow> selection) {
-        if (shortcut != null) {
-            item.setAccelerator(KeyStroke.getKeyStroke(shortcut));
-        }
-        if (tab == null || item.getText().startsWith("Run")) {
-            if (tab == null) item.addActionListener(e -> notifications.append("\n" + item.getText()));
-            else item.setEnabled(false);
-            return item;
-        }
-        SessionEditor origin = editor;
-        SessionEditor.Revision revision = editor.revision();
-        item.addActionListener(event -> {
-            if (switching || editor != origin || editor.revision() != revision) return;
-            if ("Select All".equals(item.getText())) selectAll(row);
-            else {
-                consecutive = false;
-                new EditingController(tabs, editor, tab, row, selection).run(item.getText());
-            }
-        });
-        return item;
-    }
-
     private void bind(JList<?> list, String key, String label) {
         list.getInputMap().put(KeyStroke.getKeyStroke(key), label);
         list.getActionMap().put(label, new javax.swing.AbstractAction() {
             @Override public void actionPerformed(java.awt.event.ActionEvent event) {
-                invokeList(label);
+                menus.invokeList(label);
             }
         });
     }
 
     /** Dispatch through the same menu actions, overriding Swing's mixed Ctrl+A selection. */
-    private void invokeList(String label) {
-        if (switching) return;
-        int index = tabs.getSelectedIndex();
-        JList<SessionRow> list = linkLists.get(index);
-        int lead = list.getLeadSelectionIndex();
-        if (!list.isSelectedIndex(lead)) lead = list.getSelectedIndex();
-        SessionRow row = lead < 0 ? null : list.getModel().getElementAt(lead);
-        JPopupMenu menu = new JPopupMenu();
-        addListMenuItems(menu, editor.tabs().get(index), row, applicableSelection(list, lead),
-                tabs.getTabCount() > 1, null);
-        for (java.awt.Component c : menu.getComponents()) {
-            if (c instanceof JMenuItem && label.equals(((JMenuItem) c).getText())) {
-                ((JMenuItem) c).doClick(0);
-                return;
-            }
-        }
-    }
 
-    private void selectAll(SessionRow row) {
+    void selectAll(SessionRow row) {
         JList<SessionRow> list = linkLists.get(tabs.getSelectedIndex());
         boolean headers = consecutive || row.link == null;
         list.setValueIsAdjusting(true);
@@ -564,4 +367,10 @@ public final class MainWindow extends JFrame {
         list.setValueIsAdjusting(false);
         consecutive = !headers;
     }
+
+    SessionEditor currentEditor() { return editor; }
+    boolean isSwitching() { return switching; }
+    void resetSelectionCycle() { consecutive = false; }
+    void notifyUser(String message) { notifications.append(message); }
+    JList<SessionRow> listAt(int index) { return linkLists.get(index); }
 }

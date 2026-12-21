@@ -71,7 +71,7 @@ public final class RecoveryCheck {
             editor.edit(tabs -> { });
             assert editor.revision().number == 0;
             long start = System.nanoTime();
-            editor.renameTab(0, "First & pending");
+            editor.commands(0).renameTab("First & pending");
             SessionEditor.Revision first = editor.revision();
             RecoveryLedger.Image capture = await(program, first, start);
             assert decode(capture).equals(first.tabs);
@@ -94,7 +94,7 @@ public final class RecoveryCheck {
             assert latest(program, first.generation) == null;
             new RecoveryLedger(program).publish(first.generation, first.number, capture.xml);
             assert latest(program, first.generation) == null;
-            editor.renameTab(0, "Discard");
+            editor.commands(0).renameTab("Discard");
             await(program, editor.revision(), System.nanoTime());
             manager.open(source);
             assert latest(program, first.generation) == null;
@@ -110,9 +110,9 @@ public final class RecoveryCheck {
         try (SessionManager manager = new SessionManager(program)) {
             manager.open(source);
             SessionEditor editor = manager.editor();
-            editor.renameTab(0, "Confirmed");
+            editor.commands(0).renameTab("Confirmed");
             SessionEditor.Revision confirmed = editor.revision();
-            editor.renameTab(0, "Newer");
+            editor.commands(0).renameTab("Newer");
             RecoveryLedger.Image newer = await(program, editor.revision(), System.nanoTime());
             editor.save(confirmed);
             RecoveryLedger.Image retained = latest(program, confirmed.generation);
@@ -138,12 +138,12 @@ public final class RecoveryCheck {
             AtomicReference<String> error = new AtomicReference<>();
             manager.onNotification(error::set);
             SessionEditor editor = manager.editor();
-            editor.renameTab(0, "Prior");
+            editor.commands(0).renameTab("Prior");
             RecoveryLedger.Image prior = await(program, editor.revision(), System.nanoTime());
             try (Connection db = connection(program); Statement sql = db.createStatement()) {
                 sql.execute("CREATE TRIGGER fail_capture BEFORE INSERT ON captures BEGIN"
                         + " SELECT RAISE(ABORT,'test publication denial'); END");
-                editor.renameTab(0, "Retry");
+                editor.commands(0).renameTab("Retry");
                 long deadline = System.nanoTime() + LIMIT;
                 while (error.get() == null && System.nanoTime() < deadline) {
                     Thread.sleep(50);
@@ -165,7 +165,7 @@ public final class RecoveryCheck {
         SessionManager manager = new SessionManager(program);
         manager.open(source);
         SessionEditor editor = manager.editor();
-        editor.renameTab(0, "Orphan");
+        editor.commands(0).renameTab("Orphan");
         await(program, editor.revision(), System.nanoTime());
         System.out.println("ready");
         System.out.flush();
@@ -185,7 +185,7 @@ public final class RecoveryCheck {
                 java.io.BufferedReader output = new java.io.BufferedReader(
                         new java.io.InputStreamReader(child.getInputStream()))) {
             live.open(other);
-            live.editor().renameTab(0, "Live");
+            live.editor().commands(0).renameTab("Live");
             RecoveryLedger.Image own = await(program, live.editor().revision(), System.nanoTime());
             long deadline = System.nanoTime() + LIMIT;
             boolean ready = false;
@@ -219,7 +219,7 @@ public final class RecoveryCheck {
         RecoveryLedger ledger = new RecoveryLedger(program);
         try (SessionManager manager = new SessionManager(program)) {
             manager.open(source);
-            manager.editor().renameTab(0, "Pending");
+            manager.editor().commands(0).renameTab("Pending");
             RecoveryLedger.Image prior = await(program, manager.editor().revision(), System.nanoTime());
             try (Connection db = connection(program); Statement sql = db.createStatement()) {
                 sql.execute("CREATE TRIGGER deny_switch BEFORE DELETE ON captures BEGIN"
@@ -274,7 +274,7 @@ public final class RecoveryCheck {
 
     private static void decision(Path program, Path source, boolean commit, boolean undo, boolean newer)
             throws Exception {
-        byte[] original = DefaultSession.contents();
+        byte[] original = DefaultSessionFactory.contents();
         Files.write(source, original);
         RecoveryStore recovery = new RecoveryStore(program);
         RecoveryLedger ledger = new RecoveryLedger(program);
@@ -286,7 +286,7 @@ public final class RecoveryCheck {
                     if (undo) {
                         editor.undo();
                     } else {
-                        editor.renameTab(0, "Newer than Save");
+                        editor.commands(0).renameTab("Newer than Save");
                     }
                     SessionEditor.Revision sample = editor.revision();
                     recovery.publish(sample.generation, sample.number, recovery.stage(sample.tabs));
@@ -299,7 +299,7 @@ public final class RecoveryCheck {
                 current.set(editor);
                 recovery.register(owner.id(), editor.revision().generation, source, store.identity(),
                         original, editor.tabs());
-                editor.renameTab(0, "Confirmed");
+                editor.commands(0).renameTab("Confirmed");
                 editor.save();
                 throw new AssertionError("Missed decision boundary");
             } catch (Interruption expected) {
@@ -329,7 +329,7 @@ public final class RecoveryCheck {
             sql.execute("DROP TABLE startup_patch");
             try (java.sql.PreparedStatement insert = db.prepareStatement(
                     "INSERT INTO interrupted VALUES(?,?,?,?,?,?,?)")) {
-                byte[] xml = DefaultSession.contents();
+                byte[] xml = DefaultSessionFactory.contents();
                 insert.setString(1, java.util.UUID.randomUUID().toString());
                 insert.setString(2, "fixture");
                 insert.setString(3, "default");
@@ -362,13 +362,13 @@ public final class RecoveryCheck {
             b.open(other);
             SessionEditor editor = a.editor();
             long start = System.nanoTime();
-            editor.renameTab(0, "Start");
-            b.editor().renameTab(0, "Other instance");
+            editor.commands(0).renameTab("Start");
+            b.editor().commands(0).renameTab("Other instance");
             SessionEditor.Revision first = editor.revision();
             int count = 0;
             while (latest(program, first.generation) == null && System.nanoTime() - start < LIMIT) {
                 Thread.sleep(100);
-                editor.renameTab(0, "Revision " + ++count);
+                editor.commands(0).renameTab("Revision " + ++count);
             }
             RecoveryLedger.Image image = await(program, first, start);
             assert image.revision > first.number;
@@ -395,7 +395,7 @@ public final class RecoveryCheck {
         }
         Path root = Files.createTempDirectory("recovery checks ");
         Path program = Files.createDirectory(root.resolve("portable app"));
-        Path source = Files.write(root.resolve("custom.xml"), DefaultSession.contents());
+        Path source = Files.write(root.resolve("custom.xml"), DefaultSessionFactory.contents());
         Path other = root.resolve("other.xml");
         try {
             lifecycle(program, source);

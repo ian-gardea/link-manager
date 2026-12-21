@@ -9,13 +9,13 @@ import linkmanager.application.session.SessionEditor;
 import linkmanager.model.Tab;
 
 /** Starts a temporary name field after two deliberate clicks on the same identity. */
-final class InlineRename extends MouseAdapter {
+final class InlineRenameEditor extends MouseAdapter {
     private final JTabbedPane tabs;
     private final Supplier<SessionEditor> source;
     private Object previous;
     private long time;
 
-    InlineRename(JTabbedPane tabs, Supplier<SessionEditor> source) {
+    InlineRenameEditor(JTabbedPane tabs, Supplier<SessionEditor> source) {
         this.tabs = tabs;
         this.source = source;
     }
@@ -44,7 +44,7 @@ final class InlineRename extends MouseAdapter {
         previous = start ? null : item;
         time = e.getWhen();
         if (!start) return;
-        EditingController controller = new EditingController(tabs, editor, tab, row, Collections.emptyList());
+        SessionEditingController controller = new SessionEditingController(tabs, editor, tab, row, Collections.emptyList());
         JTextField field = new JTextField(row == null ? tab.name : row.link.name);
         JLayeredPane layer = tabs.getRootPane().getLayeredPane();
         Rectangle rect = SwingUtilities.convertRectangle(e.getComponent(), bounds, layer);

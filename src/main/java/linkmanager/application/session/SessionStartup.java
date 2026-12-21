@@ -8,7 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import linkmanager.storage.ledger.RecoveryLedger;
 import linkmanager.storage.recovery.RecoveryOwner;
-import linkmanager.storage.session.LegacySession;
+import linkmanager.storage.session.LegacySessionV1;
 import linkmanager.storage.session.SessionDestination;
 import linkmanager.storage.session.SessionStore;
 import linkmanager.storage.settings.StartupSettings;
@@ -148,7 +148,7 @@ public final class SessionStartup {
                     }
                 }
             }
-            LegacySession legacy = source.inspect();
+            LegacySessionV1 legacy = source.inspect();
             if (legacy == null) {
                 manager.adopt(path, source, !configured);
                 return manager;
@@ -177,11 +177,11 @@ public final class SessionStartup {
 
     /** Runtime Open shares conversion prompts and validation without startup recovery. */
     static boolean convert(Path program, Prompts prompts, SessionManager manager, SessionStore source,
-            Path path, LegacySession legacy) throws IOException {
+            Path path, LegacySessionV1 legacy) throws IOException {
         return new SessionStartup(program, prompts).convert(manager, source, path, legacy, true);
     }
 
-    private boolean convert(SessionManager manager, SessionStore source, Path path, LegacySession legacy,
+    private boolean convert(SessionManager manager, SessionStore source, Path path, LegacySessionV1 legacy,
             boolean running) throws IOException {
         if (!prompts.convert(path)) {
             return false;

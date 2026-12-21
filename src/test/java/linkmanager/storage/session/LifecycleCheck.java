@@ -72,7 +72,7 @@ public final class LifecycleCheck {
             SessionEditor editor = new SessionEditor(source.initialTabs(), source::save);
             String id = editor.revision().generation;
             recovery.register(owner.id(), id, local, source.identity(), source.contents(), editor.tabs());
-            editor.renameTab(0, "Pending");
+            editor.commands(0).renameTab("Pending");
             recovery.publish(id, 1, recovery.stage(editor.tabs()));
             SessionDestination destination = new SessionDestination(program, point -> {
                 if (point.equals(boundary)) {
@@ -87,7 +87,7 @@ public final class LifecycleCheck {
     private static void interrupt(String boundary) throws Exception {
         Path program = Files.createTempDirectory("runtime interruption ");
         Path target = program.resolve("destination.xml");
-        byte[] prior = DefaultSession.contents();
+        byte[] prior = DefaultSessionFactory.contents();
         Files.write(target, prior);
         Process process = new ProcessBuilder(Paths.get(System.getProperty("java.home"), "bin", "java.exe").toString(),
                 "-ea", "-cp", System.getProperty("java.class.path"), LifecycleCheck.class.getName(),
@@ -106,7 +106,7 @@ public final class LifecycleCheck {
     }
 
     private void exercise(Path program, boolean aliases) throws Exception {
-        Path local = Files.write(program.resolve("session.xml"), DefaultSession.contents());
+        Path local = Files.write(program.resolve("session.xml"), DefaultSessionFactory.contents());
         Path alias = aliases ? Files.createLink(program.resolve("alias.xml"), local) : local;
         Path other = program.resolve("other \u03a9.xml");
         Path bad = Files.write(program.resolve("bad.xml"), new byte[]{0});
@@ -114,7 +114,7 @@ public final class LifecycleCheck {
         manager.open(local);
         assert run(SAVE, CLEAN);
         SessionEditor first = manager.editor();
-        first.renameTab(0, "Pending");
+        first.commands(0).renameTab("Pending");
         failures(program, local, other);
         assert !run(NEW, CANCEL);
         assert !run(EXIT, CANCEL);
@@ -143,11 +143,11 @@ public final class LifecycleCheck {
         assert run(NEW, CLEAN, local);
         assert activeWarnings == 2 && manager.editor().tabs().size() == 1;
         assert manager.editor().tabs().get(0).name.equals("Default");
-        manager.editor().renameTab(0, "Before New");
+        manager.editor().commands(0).renameTab("Before New");
         assert run(NEW, SessionLifecycle.Decision.SAVE, other);
         assert StartupSettings.read(program).equals(other);
         assert new String(Files.readAllBytes(local), "UTF-8").contains("Before New");
-        manager.editor().renameTab(0, "Provisional");
+        manager.editor().commands(0).renameTab("Provisional");
         prompts.replacements.add(false);
         assert !run(NEW, DISCARD, local);
         assert !run(OPEN, DISCARD, legacy);
@@ -159,11 +159,11 @@ public final class LifecycleCheck {
         assert manager.path().equals(local) && !manager.editor().canUndo();
         prompts.replacements.add(true);
         assert run(NEW, CLEAN, other);
-        manager.editor().renameTab(0, "Saved on exit");
+        manager.editor().commands(0).renameTab("Saved on exit");
         assert run(EXIT, SessionLifecycle.Decision.SAVE);
         assert new String(Files.readAllBytes(other), "UTF-8").contains("Saved on exit");
         manager.open(other);
-        manager.editor().renameTab(0, "Discard");
+        manager.editor().commands(0).renameTab("Discard");
         assert run(EXIT, DISCARD);
         assert RecoveryOwner.claimNext(program) == null && prompts.offers == 0;
         manager.open(local);

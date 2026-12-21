@@ -6,7 +6,7 @@ import java.util.ArrayList;
 import java.awt.datatransfer.DataFlavor;
 import java.nio.file.*;
 import java.util.*;
-import linkmanager.application.session.SessionEdits;
+import linkmanager.application.session.SessionEditCommands;
 import java.util.List;
 import javax.swing.JComponent;
 import javax.swing.JList;
@@ -16,7 +16,7 @@ import linkmanager.model.Link;
 import linkmanager.model.Section;
 
 /** Handles local link drags in one tab on the Swing event thread. */
-final class LinkDragHandler extends TransferHandler {
+final class SessionTransferHandler extends TransferHandler {
     private final JList<SessionRow> list;
     private final SessionEditor editor;
     private final int index;
@@ -25,11 +25,11 @@ final class LinkDragHandler extends TransferHandler {
     private SessionEditor.Revision revision;
     private final java.util.function.Consumer<String> report;
 
-    LinkDragHandler(JList<SessionRow> list, SessionEditor editor, int index) {
+    SessionTransferHandler(JList<SessionRow> list, SessionEditor editor, int index) {
         this(list, editor, index, ignored -> {});
     }
 
-    LinkDragHandler(JList<SessionRow> list, SessionEditor editor, int index, java.util.function.Consumer<String> report) {
+    SessionTransferHandler(JList<SessionRow> list, SessionEditor editor, int index, java.util.function.Consumer<String> report) {
         this.report = report;
         this.list = list;
         this.editor = editor;
@@ -92,7 +92,7 @@ final class LinkDragHandler extends TransferHandler {
                 return false;
             }
             Path folder = ((java.io.File) files.get(0)).toPath();
-            SessionEdits edits = new SessionEdits(editor, index);
+            SessionEditCommands edits = editor.commands(index);
             Object anchor = gap <= 0 ? null : list.getModel().getElementAt(gap - 1).item();
             new javax.swing.SwingWorker<List<Link>, Void>() {
                 @Override protected List<Link> doInBackground() throws Exception {
@@ -130,7 +130,7 @@ final class LinkDragHandler extends TransferHandler {
         if (selection.size() == 1 && selection.get(0).link == null) {
             SessionRow header = selection.get(0);
             if (gap < list.getModel().getSize() && list.getModel().getElementAt(gap) == header) return false;
-            return new SessionEdits(editor, index).boundary(header.section,
+            return editor.commands(index).boundary(header.section,
                     gap == 0 ? null : list.getModel().getElementAt(gap - 1).item(), gap == 0);
         }
         if (gap == 0) return false;
@@ -141,7 +141,7 @@ final class LinkDragHandler extends TransferHandler {
         for (SessionRow row : selection) {
             moving.add(row.link);
         }
-        if (!editor.moveLinks(index, moving, destination, previous.link)) {
+        if (!editor.commands(index).moveLinks(moving, destination, previous.link)) {
             return false;
         }
         list.setValueIsAdjusting(true);

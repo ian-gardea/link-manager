@@ -4,8 +4,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /** Supplies initial XML for a newly reserved local default. */
-public final class DefaultSession {
-    private DefaultSession() {
+public final class DefaultSessionFactory {
+    private DefaultSessionFactory() {
     }
 
     /** Return fresh identifiers for this creation only. */

@@ -7,8 +7,8 @@ import javax.swing.JList;
 import linkmanager.model.Link;
 
 /** Renders section headers and link names. */
-final class LinkCellRenderer extends DefaultListCellRenderer {
-    LinkCellRenderer() {
+final class SessionRowRenderer extends DefaultListCellRenderer {
+    SessionRowRenderer() {
         putClientProperty("html.disable", Boolean.TRUE);
     }
 

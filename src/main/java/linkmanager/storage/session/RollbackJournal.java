@@ -1,16 +1,11 @@
 package linkmanager.storage.session;
 
 import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
-import java.io.DataOutputStream;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
-import java.nio.file.StandardOpenOption;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Arrays;
@@ -20,45 +15,16 @@ import linkmanager.platform.windows.SessionFileLock;
 final class RollbackJournal {
     private final SessionFileLock file;
     private final Path prepared;
-    private boolean outstanding;
 
     RollbackJournal(Path program, SessionFileLock file) {
         this.file = file;
         prepared = program.resolve("rollback-" + file.identity() + ".prepared");
     }
 
-    /** Force both images and publish without overwriting a previous unresolved transaction. */
-    void prepare(byte[] before, byte[] after) throws IOException {
-        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
-        DataOutputStream record = new DataOutputStream(buffer);
-        record.writeUTF("LM1-" + file.identity());
-        record.writeInt(before.length);
-        record.write(before);
-        record.write(after);
-        record.write(hash(buffer.toByteArray()));
-        Path staging = Files.createTempFile(prepared.getParent(), "rollback-", ".stage");
-        try {
-            try (FileChannel channel = FileChannel.open(staging, StandardOpenOption.WRITE)) {
-                ByteBuffer data = ByteBuffer.wrap(buffer.toByteArray());
-                while (data.hasRemaining()) {
-                    if (channel.write(data) <= 0) {
-                        throw new IOException("Incomplete rollback record: " + staging);
-                    }
-                }
-                channel.force(true);
-            }
-            file.publish(staging, prepared);
-            outstanding = true;
-        } finally {
-            Files.deleteIfExists(staging);
-        }
-    }
-
     /** The write-through rename is the decision. Cleanup failure cannot undo it. */
-    void finish(String outcome) throws IOException {
+    private void finish(String outcome) throws IOException {
         Path decided = prepared.resolveSibling(prepared.getFileName() + "." + outcome + "-" + java.util.UUID.randomUUID());
         file.publish(prepared, decided);
-        outstanding = false;
         try {
             Files.deleteIfExists(decided);
         } catch (IOException ignored) {
@@ -72,7 +38,7 @@ final class RollbackJournal {
         try {
             record = Files.readAllBytes(prepared);
         } catch (NoSuchFileException absent) {
-            if (outstanding || !Files.isDirectory(prepared.getParent())) {
+            if (!Files.isDirectory(prepared.getParent())) {
                 throw new IOException("Cannot verify rollback data at " + prepared, absent);
             }
             return;

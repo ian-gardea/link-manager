@@ -34,7 +34,7 @@ public final class LinkOrderCheck {
                 SessionEditor editor = new SessionEditor(store.initialTabs(), store::save);
                 SwingUtilities.invokeAndWait(() -> {
                     JList<SessionRow> list = new JList<>(SessionRow.rows(editor.tabs().get(0)));
-                    LinkDragHandler handler = new LinkDragHandler(list, editor, 0);
+                    SessionTransferHandler handler = new SessionTransferHandler(list, editor, 0);
                     editor.onChange(() -> {
                         if (SwingUtilities.isEventDispatchThread()) {
                             list.setModel(SessionRow.rows(editor.tabs().get(0)));
@@ -57,7 +57,7 @@ public final class LinkOrderCheck {
                 assert ordered.sections.get(0).links.get(2).id.equals("a");
                 SwingUtilities.invokeAndWait(() -> {
                     JList<SessionRow> list = new JList<>(SessionRow.rows(editor.tabs().get(0)));
-                    LinkDragHandler handler = new LinkDragHandler(list, editor, 0);
+                    SessionTransferHandler handler = new SessionTransferHandler(list, editor, 0);
                     list.setSelectedIndices(new int[]{1, 3});
                     assert handler.move(list.getSelectedValuesList(), 5);
                 });
@@ -76,7 +76,7 @@ public final class LinkOrderCheck {
                 assert SessionReader.read(new java.io.ByteArrayInputStream(store.contents())).get(0).sections.get(1).links.isEmpty();
                 checkEdits(editor, store);
                 byte[] baseline = store.contents();
-                editor.renameTab(0, "Pending");
+                editor.commands(0).renameTab("Pending");
                 try {
                     Files.write(file, original);
                     throw new AssertionError("Allowed external changes");
@@ -101,22 +101,23 @@ public final class LinkOrderCheck {
         editor.onChange(() -> changes[0]++);
         Section first = editor.tabs().get(0).sections.get(0);
         Link link = first.links.get(0);
-        editor.renameLink(0, first, link, link.name);
+        editor.commands(0).renameLink(first, link, link.name);
         assert changes[0] == 0 && !editor.canUndo();
-        editor.renameLink(0, first, link, "Renamed & edited");
+        editor.commands(0).renameLink(first, link, "Renamed & edited");
         assert changes[0] == 1 && editor.hasPendingChanges();
         Section renamed = editor.tabs().get(0).sections.get(0);
-        editor.renameLink(0, renamed, renamed.links.get(0), link.name);
+        editor.commands(0).renameLink(renamed, renamed.links.get(0), link.name);
         assert !editor.hasPendingChanges();
         editor.undo();
         assert editor.hasPendingChanges();
-        editor.updateLinkTarget(0, renamed, renamed.links.get(0), "APP", "new.exe",
+        editor.commands(0).updateLinkTarget(renamed, renamed.links.get(0), "APP", "new.exe",
                 Arrays.asList("", "a & b", "  spaced  "), "new directory");
         Section empty = editor.tabs().get(0).sections.get(1);
         Link added = new Link("new", "New", "CMD", " echo <x>\r\n ", Collections.emptyList(), null);
-        editor.addLink(0, empty, 0, added);
-        editor.deleteLinks(0, Arrays.asList(first.links.get(1), first.links.get(2)));
-        editor.renameTab(0, "Edited");
+        boolean inserted = editor.commands(0).insert(empty, Collections.singletonList(added), null);
+        assert inserted;
+        editor.commands(0).deleteLinks(Arrays.asList(first.links.get(1), first.links.get(2)));
+        editor.commands(0).renameTab("Edited");
         editor.save();
         assert !editor.hasPendingChanges();
         assert SessionReader.read(new java.io.ByteArrayInputStream(store.contents())).equals(editor.tabs());
@@ -127,7 +128,7 @@ public final class LinkOrderCheck {
         assert tab.sections.get(1).links.get(0).equals(added);
         editor.undo();
         assert editor.hasPendingChanges();
-        editor.renameTab(0, "Edited");
+        editor.commands(0).renameTab("Edited");
         assert !editor.hasPendingChanges();
         editor.edit(tabs -> tabs.remove(1));
         editor.save();

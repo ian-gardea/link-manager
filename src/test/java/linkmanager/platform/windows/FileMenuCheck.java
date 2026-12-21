@@ -52,7 +52,7 @@ public final class FileMenuCheck {
         }
         try (SessionManager manager = new SessionManager(program)) {
             manager.open(local);
-            manager.editor().renameTab(0, "Original");
+            manager.editor().commands(0).renameTab("Original");
             manager.editor().save();
             SwingUtilities.invokeAndWait(() -> {
                 frame = new MainWindow(manager);
@@ -70,7 +70,7 @@ public final class FileMenuCheck {
             await(() -> tabs.getTitleAt(0).equals("Original"));
             select(1, local);
             SwingUtilities.invokeAndWait(() -> {
-                manager.editor().renameTab(0, "Changed");
+                manager.editor().commands(0).renameTab("Changed");
                 frame.getJMenuBar().getMenu(1).getItem(0).doClick();
                 assert tabs.getTitleAt(0).equals("Original");
                 frame.dispatchEvent(new WindowEvent(frame, WindowEvent.WINDOW_CLOSING));

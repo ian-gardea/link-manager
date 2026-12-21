@@ -1,7 +1,7 @@
 package linkmanager.ui.swing;
 
 import javax.swing.DefaultListModel;
-import linkmanager.application.session.SessionEditor;
+import linkmanager.application.session.SessionEditCommands;
 import linkmanager.model.Tab;
 import linkmanager.model.Link;
 import linkmanager.model.Section;
@@ -31,7 +31,7 @@ final class SessionRow {
         DefaultListModel<SessionRow> rows = new DefaultListModel<>();
         for (Section section : tab.sections) {
             rows.addElement(new SessionRow(section, null));
-            for (Link link : SessionEditor.visibleLinks(tab, section)) {
+            for (Link link : SessionEditCommands.visibleLinks(tab, section)) {
                 rows.addElement(new SessionRow(section, link));
             }
         }

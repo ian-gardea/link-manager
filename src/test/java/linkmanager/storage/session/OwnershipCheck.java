@@ -54,16 +54,15 @@ public final class OwnershipCheck {
             try (SessionManager manager = new SessionManager(program)) {
                 manager.open(file);
                 pause();
-                manager.editor().renameTab(0, "Saved");
+                manager.editor().commands(0).renameTab("Saved");
                 manager.editor().save();
                 pause();
             }
         } else {
             try (SessionFileLock lock = new SessionFileLock(file, false)) {
                 byte[] old = lock.read();
-                byte[] next = DefaultSession.contents();
-                RollbackJournal journal = new RollbackJournal(program, lock);
-                journal.prepare(old, next);
+                byte[] next = DefaultSessionFactory.contents();
+                LegacyRollbackFixture.prepare(program, lock, old, next);
                 pause();
                 if ("partial".equals(mode)) {
                     System.arraycopy(next, 0, old, 0, 60);
@@ -206,7 +205,7 @@ public final class OwnershipCheck {
             assert SessionStartup.start(program, locked) == null;
             assert locked.lastError.contains(file.toString()) && locked.lastError.contains("32");
             SessionEditor editor = manager.editor();
-            editor.renameTab(0, "Pending");
+            editor.commands(0).renameTab("Pending");
             try (FileChannel reader = FileChannel.open(other)) {
                 denied(() -> manager.open(other));
                 assert manager.editor() == editor && editor.hasPendingChanges();
@@ -236,16 +235,16 @@ public final class OwnershipCheck {
         Path root = Files.createTempDirectory("ownership ");
         Path program = Files.createDirectory(root.resolve("portable app"));
         try {
-            Path file = Files.write(root.resolve("custom.xml"), DefaultSession.contents());
+            Path file = Files.write(root.resolve("custom.xml"), DefaultSessionFactory.contents());
             Path alias = Files.createLink(root.resolve("alias.xml"), file);
-            Path other = Files.write(root.resolve("other.xml"), DefaultSession.contents());
+            Path other = Files.write(root.resolve("other.xml"), DefaultSessionFactory.contents());
             Files.createLink(root.resolve("extra.xml"), file);
             processes(program, file, alias, other);
             System.out.println("startup");
             startup(program, file, other);
             try (SessionStore store = new SessionStore(program, file, false)) {
                 SessionEditor editor = new SessionEditor(store.initialTabs(), store::save);
-                editor.renameTab(0, "unsaved");
+                editor.commands(0).renameTab("unsaved");
                 byte[] old = store.contents();
                 Path damaged;
                 try (SessionFileLock lock = new SessionFileLock(other, false)) {
@@ -262,7 +261,7 @@ public final class OwnershipCheck {
                 assert editor.hasPendingChanges() && Arrays.equals(old, store.contents());
                 Files.move(offline, program);
                 SessionEditor.Revision confirmed = editor.revision();
-                editor.renameTab(0, "Later");
+                editor.commands(0).renameTab("Later");
                 editor.save(confirmed);
                 assert editor.hasPendingChanges();
                 editor.undo();

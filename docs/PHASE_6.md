@@ -2,7 +2,7 @@
 
 ## Starting point and implementation
 
-Phase 5 already wired New, Open, Save and Exit through SessionLifecycle. SessionEditor provided immutable revisions, saved and opening baselines, undo history, link mutations and sorted projections. LinkDragHandler handled same-tab link moves. The Edit and popup commands largely printed previews. The missing workflows now share revision-checked operations and prompts. There are no new storage formats, dependencies or non-undoable editing operations.
+Phase 5 already wired New, Open, Save and Exit through SessionLifecycle. SessionEditor provided immutable revisions, saved and opening baselines, undo history, link mutations and sorted projections. SessionTransferHandler handled same-tab link moves. The Edit and popup commands largely printed previews. The missing workflows now share revision-checked operations and prompts. There are no new storage formats, dependencies or non-undoable editing operations.
 
 ## Feature and evidence matrix
 
@@ -43,6 +43,6 @@ EditingCheck exercises model and scripted Swing behavior. LinkOrderCheck covers 
 
 ## Files and next steps
 
-- Added SessionEdits, EditingController, InlineRename, LinkDialog and EditingCheck.
-- Updated SessionEditor, MainWindow, SessionRow, LinkCellRenderer, LinkDragHandler, TECHNICAL_DESIGN.md and TEST_STRATEGY.md. Added this report.
+- Added SessionEditCommands, SessionEditingController, InlineRenameEditor, LinkDialog and EditingCheck.
+- Updated SessionEditor, MainWindow, SessionRow, SessionRowRenderer, SessionTransferHandler, TECHNICAL_DESIGN.md and TEST_STRATEGY.md. Added this report.
 - First run the remaining manual interaction checks above. Then implement controlled launch and batch execution with progress and cancellation policy, followed by Help, settings and diagnostic work. Qualify the portable package and runtime on supported Windows versions and storage types, including power interruption, recovery deadlines and all NFR-05 workloads.

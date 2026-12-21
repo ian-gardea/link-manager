@@ -8,25 +8,25 @@ import linkmanager.application.session.*;
 import linkmanager.model.*;
 
 /** Coordinates prompts and commands against one captured selection on the EDT. */
-final class EditingController {
+final class SessionEditingController {
     private final JTabbedPane tabs;
     private final SessionEditor editor;
     private final SessionEditor.Revision before;
     private final int index;
     private final Tab tab;
-    private final SessionEdits edits;
+    private final SessionEditCommands edits;
     private final SessionRow row;
     private final List<SessionRow> selection;
 
-    EditingController(JTabbedPane tabs, SessionEditor editor, Tab tab, SessionRow row, List<SessionRow> selection) {
+    SessionEditingController(JTabbedPane tabs, SessionEditor editor, Tab tab, SessionRow row, List<SessionRow> selection) {
         this.tabs = tabs;
         this.editor = editor;
         this.tab = tab;
         this.row = row;
         this.selection = selection;
         before = editor.revision();
-        index = SessionEdits.indexOf(before.tabs, tab);
-        edits = new SessionEdits(editor, index);
+        index = SessionEditCommands.indexOf(before.tabs, tab);
+        edits = editor.commands(index);
     }
 
     private boolean confirm(String message) {
@@ -88,10 +88,10 @@ final class EditingController {
     /** Apply a validated name from either the inline field or the menu. */
     void rename(String value) {
         if (before != editor.revision()) return;
-        SessionEdits.name(value);
-        if (row == null) editor.renameTab(index, value);
-        else if (row.link != null) editor.renameLink(index, row.section, row.link, value);
-        else editor.editSection(index, row.section, s -> new Section(s.id, value, s.links));
+        SessionValidator.name(value);
+        if (row == null) edits.renameTab(value);
+        else if (row.link != null) edits.renameLink(row.section, row.link, value);
+        else edits.editSection(row.section, s -> new Section(s.id, value, s.links));
     }
 
     /** Run a menu command. Modal cancellation and stale prompts leave history unchanged. */
@@ -144,12 +144,12 @@ final class EditingController {
             case "Edit Link Target":
                 Link changed = new LinkDialog().show(tabs, row.link);
                 if (changed != null && changed != row.link && before == editor.revision()) {
-                    editor.updateLinkTarget(index, row.section, row.link, changed.targetType, changed.target,
+                    edits.updateLinkTarget(row.section, row.link, changed.targetType, changed.target,
                             changed.arguments, changed.workingDirectory);
                 }
                 break;
             case "Delete Selected Links":
-                if (confirm("Delete " + links.size() + " selected link(s)?")) editor.deleteLinks(index, links);
+                if (confirm("Delete " + links.size() + " selected link(s)?")) edits.deleteLinks(links);
                 break;
             case "Delete Section and Merge":
             case "Delete Section and Links":

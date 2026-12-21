@@ -12,10 +12,10 @@ import linkmanager.model.Tab;
 import org.w3c.dom.Element;
 
 /** Validated unversioned 1.0 input. Convert in document order only after explicit consent. */
-public final class LegacySession {
+public final class LegacySessionV1 {
     private final List<Element> tabs;
 
-    LegacySession(Element root) throws IOException {
+    LegacySessionV1(Element root) throws IOException {
         if (root.hasAttributes()) {
             throw new IOException("Unrecognized legacy session attributes.");
         }
@@ -84,7 +84,7 @@ public final class LegacySession {
             result.add(new Tab(id(), name, false, "CUSTOM", sections));
         }
         if (result.isEmpty()) {
-            return DefaultSession.contents();
+            return DefaultSessionFactory.contents();
         }
         return SessionWriter.encode(result);
     }

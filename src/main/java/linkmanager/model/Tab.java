@@ -27,6 +27,21 @@ public final class Tab {
         this.sections = Collections.unmodifiableList(new ArrayList<>(sections));
     }
 
+    /** An explicit name disables automatic naming. */
+    public Tab withName(String name) {
+        return new Tab(id, name, false, sort, sections);
+    }
+
+    /** Copy with a new sort mode. */
+    public Tab withSort(String sort) {
+        return new Tab(id, name, automaticName, sort, sections);
+    }
+
+    /** Copy with a new saved order. */
+    public Tab withSections(List<Section> sections) {
+        return new Tab(id, name, automaticName, sort, sections);
+    }
+
     /** Compares all persisted fields so reverting an edit clears pending changes. */
     @Override
     public boolean equals(Object value) {

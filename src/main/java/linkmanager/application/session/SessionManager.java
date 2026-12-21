@@ -15,7 +15,7 @@ public final class SessionManager implements AutoCloseable {
     private Path path;
     private final RecoveryStore recovery;
     private RecoveryOwner owner;
-    private CaptureWorker worker;
+    private RecoveryCaptureWorker worker;
     private volatile Consumer<String> notifications = System.err::println;
 
     /** Use the launcher directory for settings and rollback data throughout this instance. */
@@ -36,7 +36,7 @@ public final class SessionManager implements AutoCloseable {
             path = selected;
             return;
         }
-        activate(selected, false, true);
+        activate(selected);
     }
 
     /** Open on the lifecycle worker, holding the old store through conversion or validation. */
@@ -47,7 +47,7 @@ public final class SessionManager implements AutoCloseable {
         }
         SessionStore source = SessionStore.reserve(program, selected);
         try {
-            linkmanager.storage.session.LegacySession legacy = source.inspect();
+            linkmanager.storage.session.LegacySessionV1 legacy = source.inspect();
             if (legacy != null) {
                 return SessionStartup.convert(program, prompts, this, source, selected, legacy);
             }
@@ -81,10 +81,10 @@ public final class SessionManager implements AutoCloseable {
     }
 
     /** Keep the former owner and edits intact until candidate preparation succeeds. */
-    void activate(Path selected, boolean create, boolean remember) throws IOException {
-        SessionStore candidate = new SessionStore(program, selected, create);
+    private void activate(Path selected) throws IOException {
+        SessionStore candidate = new SessionStore(program, selected, false);
         try {
-            adopt(selected, candidate, remember);
+            adopt(selected, candidate, true);
         } catch (IOException | RuntimeException | Error failure) {
             try {
                 candidate.close();
@@ -120,8 +120,8 @@ public final class SessionManager implements AutoCloseable {
         }
     }
 
-    private CaptureWorker capture(SessionEditor next) {
-        return new CaptureWorker(next, recovery, message -> {
+    private RecoveryCaptureWorker capture(SessionEditor next) {
+        return new RecoveryCaptureWorker(next, recovery, message -> {
             if (editor == next) {
                 notifications.accept(message);
             }
@@ -135,7 +135,7 @@ public final class SessionManager implements AutoCloseable {
         if (first) {
             owner = new RecoveryOwner(program);
         }
-        CaptureWorker candidate = null;
+        RecoveryCaptureWorker candidate = null;
         try {
             recovery.register(owner.id(), next.revision().generation, selected, store.identity(),
                     store.contents(), next.tabs());
