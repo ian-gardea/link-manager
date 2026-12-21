@@ -233,14 +233,20 @@ public final class MainWindow extends JFrame {
         notifyUser(message + (editor.hasPendingChanges() ? ". Press Ctrl+S to save." : ". Saved session restored."));
     }
 
-    /** Restores an earlier immutable tab snapshot without writing to disk. */
-    void undo(boolean all) {
+    private boolean historyBlocked() {
+        return switching || (getFocusOwner() instanceof javax.swing.text.JTextComponent
+                && ((javax.swing.text.JTextComponent) getFocusOwner()).isEditable());
+    }
+
+    void redo() {
+        if (historyBlocked() || !editor.canRedo()) return;
         consecutive = false;
-        if (getFocusOwner() instanceof javax.swing.text.JTextComponent
-                && ((javax.swing.text.JTextComponent) getFocusOwner()).isEditable()) return;
-        if (!editor.canUndo() || switching) {
-            return;
-        }
+        editor.redo();
+    }
+
+    void undo(boolean all) {
+        if (historyBlocked() || !editor.canUndo()) return;
+        consecutive = false;
         if (all && JOptionPane.showConfirmDialog(this, "Restore the session from when the session opened?",
                 "Undo All", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
             return;

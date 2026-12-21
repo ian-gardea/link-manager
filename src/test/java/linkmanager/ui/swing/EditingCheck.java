@@ -37,6 +37,13 @@ public final class EditingCheck {
         assert editor.revision().number == before.number + 1;
         assert editor.hasPendingChanges();
         assert SessionReader.read(new ByteArrayInputStream(SessionWriter.encode(editor.tabs()))).equals(editor.tabs());
+        List<Tab> after = editor.tabs();
+        assert !editor.canRedo();
+        editor.undo();
+        assert editor.canRedo();
+        editor.redo();
+        assert editor.tabs().equals(after) && !editor.canRedo() && editor.canUndo();
+        assert editor.revision().number == before.number + 3;
         editor.undo();
         assert editor.tabs().equals(before.tabs) && !editor.hasPendingChanges() && !editor.canUndo();
     }
@@ -131,7 +138,7 @@ public final class EditingCheck {
         empty.undo();
         assert empty.hasPendingChanges();
         empty.undoAll();
-        assert !empty.canUndo() && empty.hasPendingChanges();
+        assert !empty.canUndo() && !empty.canRedo() && empty.hasPendingChanges();
     }
 
     /** Locate commands by their visible labels, tolerating separators. */
@@ -193,8 +200,18 @@ public final class EditingCheck {
         JMenu edit = frame.getJMenuBar().getMenu(1);
         find(edit.getPopupMenu(),"Add Tab").doClick(0);
         assert tabs.getTabCount() == 21 && tabs.getSelectedIndex() == 1;
-        find(edit.getPopupMenu(),"Undo").doClick(0);
+        String description = " \"Tab " + editor.tabs().get(1).name + " added\"";
+        JMenuItem undo = find(edit.getPopupMenu(), "Undo" + description);
+        assert undo.isEnabled() && KeyStroke.getKeyStroke("ctrl Z").equals(undo.getAccelerator());
+        undo.doClick(0);
+        assert !find(edit.getPopupMenu(), "Undo").isEnabled();
         assert tabs.getTabCount() == 20;
+        JMenuItem redo = find(edit.getPopupMenu(), "Redo" + description);
+        assert redo.isEnabled() && KeyStroke.getKeyStroke("ctrl Y").equals(redo.getAccelerator());
+        redo.doClick(0);
+        assert tabs.getTabCount() == 21 && !find(edit.getPopupMenu(), "Redo").isEnabled();
+        assert child(frame, JTextArea.class).getText().contains("Redid \"Tab ");
+        find(edit.getPopupMenu(), "Undo" + description).doClick(0);
         tabs.setSelectedIndex(0);
         assert !editor.hasPendingChanges();
         System.out.println("Swing commands passed");

@@ -33,6 +33,21 @@ final class SessionMenuBuilder {
         return item;
     }
 
+    private JMenuItem historyItem(String verb, String description, String shortcut, Runnable command) {
+        String label = verb;
+        if (description != null) {
+            label += " \"" + description.replaceAll("\\s+", " ") + "\"";
+        }
+        // Keep long names from pushing the accelerator off screen.
+        int limit = 60;
+        boolean shorten = label.codePointCount(0, label.length()) > limit;
+        String text = shorten ? label.substring(0, label.offsetByCodePoints(0, limit - 2)) + "\u2026\"" : label;
+        JMenuItem item = action(text, shortcut, command);
+        item.setEnabled(description != null);
+        if (shorten) item.setToolTipText(label);
+        return item;
+    }
+
     JMenuBar createMenuBar(JMenu edit) {
         JMenu file = new JMenu("File");
         file.add(action("New", "ctrl N", () -> window.request(Action.NEW)));
@@ -56,8 +71,10 @@ final class SessionMenuBuilder {
     /** Rebuilds Edit using the active tab and its selection, regardless of pane focus. */
     void populateEditMenu(JMenu edit, Tab tab, JList<SessionRow> links, boolean hasOtherTab) {
         edit.removeAll();
-        edit.add(action("Undo", "ctrl Z", () -> window.undo(false))).setEnabled(window.currentEditor().canUndo());
-        edit.add(action("Undo All", "ctrl R", () -> window.undo(true))).setEnabled(window.currentEditor().canUndo());
+        SessionEditor editor = window.currentEditor();
+        edit.add(historyItem("Undo", editor.undoDescription(), "ctrl Z", () -> window.undo(false)));
+        edit.add(historyItem("Redo", editor.redoDescription(), "ctrl Y", window::redo));
+        edit.add(action("Undo All", "ctrl R", () -> window.undo(true))).setEnabled(editor.canUndo());
         edit.addSeparator();
         if (tabs.isFocusOwner()) {
             tabItems(edit.getPopupMenu(), tab);

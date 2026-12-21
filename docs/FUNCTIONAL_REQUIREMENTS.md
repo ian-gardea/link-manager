@@ -93,8 +93,9 @@
 
 - Before carrying out a non-undoable action, warn the user that it cannot be undone. Proceed only if the user confirms, and leave the action unperformed if they cancel.
 - Record every successful, reversible session edit in an undo history, including tab edits, link edits, and manual reordering. Each **Undo** (`Ctrl+Z`) reverses the most recent edit that has yet to be undone in the current session. Users can invoke Undo repeatedly to reverse multiple edits in reverse order until the history is exhausted. Treat a multi-link move, deletion, or folder drop as one action. Canceled or failed edits do not enter the history.
+- **Redo** (`Ctrl+Y`) reapplies the most recently undone edit. Undo and Redo menu items preview the next available action. When no action is available, disable the item and show only its command name. Undo and Redo notifications identify the original action. A new successful edit clears Redo. Saving preserves both histories.
 - Keep the undo history after **Save**. Undoing a saved link rename restores its previous name in the current session. The restored name is a pending edit and requires a confirmed save to write it to the session file.
-- Capture a temporary session snapshot when a session is opened or created. **Undo All** restores the session to that snapshot after confirmation, including when changes have been saved since opening. Clear the undo history after restoring the snapshot. The restored state requires a confirmed save to write it to the session file.
+- Capture a temporary session snapshot when a session is opened or created. **Undo All** restores the session to that snapshot after confirmation, including when changes have been saved since opening. Clear both Undo and Redo histories after restoring the snapshot. The restored state requires a confirmed save to write it to the session file.
 ## Menu actions and shortcuts
 
 Place **File**, **Edit**, and **Help** in the menu bar at the top of the main window. The **Edit** menu is accessible from either pane. Show only actions that apply to the current tab, selection, and available destinations.
@@ -106,6 +107,8 @@ Display each shortcut next to its menu action. Link-list shortcuts apply when th
 | New | File | `Ctrl+N` | Create a blank session and prompt for its save location. Warn the user and require confirmation before overwriting the current session file. If the user chooses a different location, update the INI file to use the new path at startup after the new session is saved successfully. Canceling creation keeps the current session and default path. |
 | Open | File | `Ctrl+O` | Choose an existing session file, validate it, and apply the legacy conversion flow if needed. Remember the path of the successfully opened session as the startup default. |
 | Save | File | `Ctrl+S` | Follow the confirmation flow under **Saving and pending edits**. |
+| Undo | Edit | `Ctrl+Z` | Reverse the most recent edit. |
+| Redo | Edit | `Ctrl+Y` | Reapply the most recently undone edit. |
 | Undo All | Edit | `Ctrl+R` | Restore the opening snapshot as described under **Undo**. |
 | Exit | File | `Alt+F4` | Close the application after resolving any pending edits. |
 | Select All | Edit and link-list context menu | `Ctrl+A` | With a link selected, select all links in its section. A second consecutive invocation replaces the link selection with all section headers in the current tab. With a section header selected, select all section headers in the current tab. |

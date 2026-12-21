@@ -33,19 +33,20 @@ public final class SessionEditor {
         }
     }
 
-    private static final class UndoEntry {
-        final List<Tab> before;
+    private static final class HistoryEntry {
+        final List<Tab> snapshot;
         final String description;
 
-        UndoEntry(List<Tab> before, String description) {
-            this.before = before;
+        HistoryEntry(List<Tab> snapshot, String description) {
+            this.snapshot = snapshot;
             this.description = description;
         }
     }
 
     private final SaveAction persistence;
     private final List<Tab> opening;
-    private final Deque<UndoEntry> history = new ArrayDeque<>();
+    private final Deque<HistoryEntry> undoStack = new ArrayDeque<>();
+    private final Deque<HistoryEntry> redoStack = new ArrayDeque<>();
     private final List<Consumer<String>> listeners = new ArrayList<>();
     private volatile List<Tab> current;
     private volatile List<Tab> saved;
@@ -80,7 +81,7 @@ public final class SessionEditor {
         return current;
     }
 
-    /** Registers a synchronous callback for edits and undo operations. */
+    /** Registers a synchronous callback for edits and history changes. */
     public void onChange(Consumer<String> listener) {
         listeners.add(listener);
     }
@@ -96,7 +97,21 @@ public final class SessionEditor {
     }
 
     public boolean canUndo() {
-        return !history.isEmpty();
+        return !undoStack.isEmpty();
+    }
+
+    public boolean canRedo() {
+        return !redoStack.isEmpty();
+    }
+
+    /** Description of the next undoable edit, or null when history is empty. */
+    public String undoDescription() {
+        return canUndo() ? undoStack.peek().description : null;
+    }
+
+    /** Description of the next redoable edit, or null when history is empty. */
+    public String redoDescription() {
+        return canRedo() ? redoStack.peek().description : null;
     }
 
     /** Applies one command to a private copy. No-ops and rejected edits leave history intact. */
@@ -113,7 +128,8 @@ public final class SessionEditor {
         if (draft.equals(current)) {
             return false;
         }
-        history.push(new UndoEntry(current, message));
+        redoStack.clear();
+        undoStack.push(new HistoryEntry(current, message));
         publish(message, Collections.unmodifiableList(new ArrayList<>(draft)));
         return true;
     }
@@ -127,15 +143,25 @@ public final class SessionEditor {
 
     /** Reverses one command, including an edit already saved. */
     public void undo() {
-        if (canUndo()) {
-            UndoEntry entry = history.pop();
-            publish("Undid \"" + entry.description + "\"", entry.before);
-        }
+        restore(undoStack, redoStack, "Undid");
+    }
+
+    /** Reapply the most recently undone change without rerunning its command. */
+    public void redo() {
+        restore(redoStack, undoStack, "Redid");
+    }
+
+    private void restore(Deque<HistoryEntry> from, Deque<HistoryEntry> to, String verb) {
+        if (from.isEmpty()) return;
+        HistoryEntry entry = from.pop();
+        to.push(new HistoryEntry(current, entry.description));
+        publish(verb + " \"" + entry.description + "\"", entry.snapshot);
     }
 
     /** Restores the opening snapshot without changing the saved baseline. */
     public void undoAll() {
-        history.clear();
+        undoStack.clear();
+        redoStack.clear();
         publish("Opening session restored", opening);
     }
 
