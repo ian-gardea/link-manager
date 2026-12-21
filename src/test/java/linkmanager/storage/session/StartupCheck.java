@@ -32,10 +32,10 @@ public final class StartupCheck {
     private static final int RECOVER = SessionStartup.Prompts.RECOVER;
     private static final int DECLINE = SessionStartup.Prompts.DECLINE;
     private static final int CANCEL = SessionStartup.Prompts.CANCEL;
-    private static final Path CANCEL_PICKER = Paths.get("cancel");
+    static final Path CANCEL_PICKER = Paths.get("cancel");
     private static final int HALT = 74;
 
-    private static final class Script implements SessionStartup.Prompts {
+    static class Script implements SessionStartup.Prompts {
         final Queue<Integer> responses = new ArrayDeque<>();
         final Queue<Path> choices = new ArrayDeque<>();
         final Queue<Boolean> replacements = new ArrayDeque<>();

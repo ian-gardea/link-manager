@@ -35,6 +35,20 @@ public final class DialogCheck {
     private static void choose(Path path, boolean save, boolean cancel) throws Exception {
         System.out.println("Testing " + path + " save=" + save + " cancel=" + cancel);
         String title = "Link Manager picker test " + UUID.randomUUID();
+        drive(title, path, cancel, () -> {
+            Path result = SessionDialogs.choose(save, title);
+            if (cancel ? result != null : !path.equals(result)) {
+                throw new AssertionError("Unexpected picker result " + result);
+            }
+        });
+    }
+
+    interface Interaction {
+        void run() throws Exception;
+    }
+
+    /** Drive only the native picker in this test JVM, including when owned by a Swing frame. */
+    static void drive(String title, Path path, boolean cancel, Interaction interaction) throws Exception {
         User user = Native.load("user32", User.class);
         int self = Native.load("kernel32", Kernel.class).GetCurrentProcessId();
         AtomicBoolean finished = new AtomicBoolean();
@@ -105,10 +119,7 @@ public final class DialogCheck {
         drive.setDaemon(true);
         drive.start();
         try {
-            Path result = SessionDialogs.choose(save, title);
-            if (cancel ? result != null : !path.equals(result)) {
-                throw new AssertionError("Unexpected picker result " + result);
-            }
+            interaction.run();
         } finally {
             finished.set(true);
             drive.join();

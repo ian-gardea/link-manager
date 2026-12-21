@@ -75,12 +75,7 @@ public final class RecoveryLedger {
             throw new IOException("Recovery ledger unavailable. Restore the program directory before discarding.");
         }
         ledger.execute(db -> {
-            // An unresolved external write may be reconciled after intentional discard.
-            try (PreparedStatement fence = db.prepareStatement(
-                    "INSERT OR IGNORE INTO discarded SELECT generation FROM saves WHERE generation=?")) {
-                fence.setString(1, generation);
-                fence.executeUpdate();
-            }
+            fence(db, generation);
             remove(db, generation);
             try (PreparedStatement delete = db.prepareStatement("DELETE FROM generations WHERE generation=?")) {
                 delete.setString(1, generation);
@@ -135,6 +130,15 @@ public final class RecoveryLedger {
             }
             return null;
         });
+    }
+
+    /** Suppress recovery if an unresolved old save is reconciled after a successful switch. */
+    private static void fence(Connection db, String generation) throws SQLException {
+        try (PreparedStatement fence = db.prepareStatement(
+                "INSERT OR IGNORE INTO discarded SELECT generation FROM saves WHERE generation=?")) {
+            fence.setString(1, generation);
+            fence.executeUpdate();
+        }
     }
 
     private static void remove(Connection db, String generation) throws SQLException {
@@ -395,7 +399,27 @@ public final class RecoveryLedger {
     }
 
     /** Called inside the same SQLite decision as COMMITTED, after target flush and verification. */
-    static void destinationCommitted(Connection db, SaveLedger.Entry entry) throws SQLException {
+    static void destinationCommitted(Connection db, SaveLedger.Entry entry, Path program) throws SQLException {
+        if (entry.generation.startsWith(SaveLedger.SWITCH)) {
+            // Both generation IDs are protected by the transaction metadata digest. Keep the lease.
+            String[] ids = entry.generation.substring(SaveLedger.SWITCH.length()).split("/");
+            fence(db, ids[0]);
+            remove(db, ids[0]);
+            try (PreparedStatement change = db.prepareStatement(
+                    "UPDATE generations SET generation=?,source=?,identity=?,base=?,model=?,saved=0,seen=0"
+                            + " WHERE generation=?")) {
+                change.setString(1, ids[1]);
+                change.setString(2, "default".equals(entry.path)
+                        ? program.resolve("session.xml").toString() : entry.path);
+                change.setString(3, entry.identity);
+                change.setBytes(4, hash(entry.after));
+                change.setBytes(5, model(entry.after));
+                change.setString(6, ids[0]);
+                if (change.executeUpdate() != 1) {
+                    throw new SQLException("Cannot retire the current recovery generation.");
+                }
+            }
+        }
         if (entry.generation.startsWith(SaveLedger.RECOVER)) {
             consume(db, entry.generation.substring(SaveLedger.RECOVER.length()), entry.after);
         }

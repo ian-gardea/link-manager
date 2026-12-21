@@ -21,6 +21,7 @@ public final class SaveLedger {
     /** Reserved operation namespaces. Normal generations are UUIDs. These IDs are checksummed
      * with the destination path and both images, including in version 2 databases. */
     public static final String RECOVER = "recover/";
+    public static final String SWITCH = "switch/";
     public static final String CONVERT = "convert/";
     /** Only COMMITTED and ABORTED allow reclamation after target verification. */
     public enum State { INTENT, PREPARED, RESTORING, COMMITTED, ABORTED }
@@ -55,7 +56,7 @@ public final class SaveLedger {
 
         /** A Save As rollback preserves the source. It never creates a second candidate. */
         public boolean destination() {
-            return generation.startsWith(RECOVER) || generation.startsWith(CONVERT);
+            return generation.startsWith(SWITCH) || generation.startsWith(RECOVER) || generation.startsWith(CONVERT);
         }
     }
 
@@ -244,7 +245,7 @@ public final class SaveLedger {
             }
             if (state == State.COMMITTED) {
                 if (old.destination()) {
-                    RecoveryLedger.destinationCommitted(db, old);
+                    RecoveryLedger.destinationCommitted(db, old, database.getParent());
                 }
                 RecoveryLedger.committed(db, old);
                 // Keep the latest decision per owner even after checkpointing the large XML images.

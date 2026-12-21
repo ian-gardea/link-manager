@@ -1,0 +1,57 @@
+package linkmanager.application.session;
+
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.function.Consumer;
+
+/** Serialized File requests. Freeze a revision on the UI thread before asking for authorization. */
+public final class SessionLifecycle {
+    public enum Action { NEW, OPEN, SAVE, EXIT }
+    public enum Decision { SAVE, DISCARD, CANCEL, CLEAN }
+
+    private SessionLifecycle() { }
+
+    /** Execute once off the UI thread. False means canceled. A completed save survives a later failure.
+     * Gate editing for transitions and serialize all calls for this manager. */
+    public static boolean run(SessionManager manager, Action action, SessionEditor.Revision revision,
+            Decision decision, SessionStartup.Prompts prompts, Consumer<String> status) throws IOException {
+        if (decision == Decision.CANCEL) {
+            return false;
+        }
+        SessionEditor editor = manager.editor();
+        if (!editor.revision().generation.equals(revision.generation)
+                || (action != Action.SAVE && (editor.revision() != revision
+                || (decision == Decision.CLEAN && editor.hasPendingChanges())))) {
+            throw new IOException("Session changed. Try the command again.");
+        }
+        if (decision == Decision.SAVE) {
+            status.accept("Saving " + manager.path());
+            editor.save(revision);
+            status.accept("Session saved.");
+            if (manager.saveWarning() != null) {
+                prompts.error(manager.saveWarning());
+            }
+        }
+        if (action == Action.SAVE) {
+            if (decision == Decision.CLEAN) {
+                status.accept("No changes to save.");
+            }
+            return decision != Decision.DISCARD;
+        }
+        if (action == Action.EXIT) {
+            manager.close();
+            return true;
+        }
+        boolean create = action == Action.NEW;
+        Path selected = create ? prompts.saveAs(false) : prompts.choose();
+        if (selected == null) {
+            return false;
+        }
+        status.accept((create ? "Creating " : "Opening ") + selected);
+        try {
+            return create ? manager.create(selected, null, prompts) : manager.open(selected, prompts);
+        } catch (IOException failure) {
+            throw new IOException(selected + "\n" + failure.getMessage(), failure);
+        }
+    }
+}

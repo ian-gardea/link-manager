@@ -11,7 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 
-/** Native Unicode common dialogs before the main frame exists. Invoke on the startup thread only. */
+/** Native Unicode common dialogs for startup and runtime. Invoke on a non-EDT worker. */
 public final class SessionDialogs {
     private SessionDialogs() {
     }
@@ -51,7 +51,18 @@ public final class SessionDialogs {
 
     /** Return null on cancellation. The dialog must never create a test file or approve an overwrite. */
     public static Path choose(boolean save, String title) throws IOException {
+        return choose(save, title, null, null);
+    }
+
+    /** Use the live frame HWND for native modality and start near the current session. */
+    public static Path choose(boolean save, String title, Pointer owner, Path directory) throws IOException {
         Options options = new Options();
+        options.owner = owner;
+        if (directory != null) {
+            Memory folder = new Memory((directory.toString().length() + 1L) * 2);
+            folder.setWideString(0, directory.toString());
+            options.directory = folder;
+        }
         options.size = options.size();
         options.title = new WString(title);
         options.capacity = 32768;

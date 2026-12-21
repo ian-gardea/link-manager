@@ -35,6 +35,8 @@ public final class SessionStartup {
         int recovery(String source, long published);
         Path saveAs(boolean conversion) throws IOException;
         boolean overwrite(Path selected);
+        /** Require specific authorization before overwriting the live editor's file. */
+        default boolean replaceActive(Path selected) { return false; }
         boolean convert(Path source);
         void skipped(List<String> entries);
         void error(String message);
@@ -151,31 +153,7 @@ public final class SessionStartup {
                 manager.adopt(path, source, !configured);
                 return manager;
             }
-            if (!prompts.convert(path)) {
-                return null;
-            }
-            List<String> skipped = new ArrayList<>();
-            byte[] xml = legacy.convert(skipped);
-            while (true) {
-                Path selected = prompts.saveAs(true);
-                if (selected == null) {
-                    return null;
-                }
-                SessionStore converted;
-                try {
-                    converted = destination.write(source, selected, xml, null, prompts::overwrite);
-                } catch (IOException failure) {
-                    prompts.error(selected + "\n" + failure.getMessage());
-                    continue;
-                }
-                if (converted != null) {
-                    adoptDestination(manager, source, converted, selected);
-                    if (!skipped.isEmpty()) {
-                        prompts.skipped(skipped);
-                    }
-                    return manager;
-                }
-            }
+            return convert(manager, source, path, legacy, false) ? manager : null;
         } catch (IOException | RuntimeException | Error failure) {
             try {
                 manager.close();
@@ -193,6 +171,56 @@ public final class SessionStartup {
                     }
                     prompts.error("Session opened. Previous handle cleanup failed. " + failure.getMessage());
                 }
+            }
+        }
+    }
+
+    /** Runtime Open shares conversion prompts and validation without startup recovery. */
+    static boolean convert(Path program, Prompts prompts, SessionManager manager, SessionStore source,
+            Path path, LegacySession legacy) throws IOException {
+        return new SessionStartup(program, prompts).convert(manager, source, path, legacy, true);
+    }
+
+    private boolean convert(SessionManager manager, SessionStore source, Path path, LegacySession legacy,
+            boolean running) throws IOException {
+        if (!prompts.convert(path)) {
+            return false;
+        }
+        List<String> skipped = new ArrayList<>();
+        byte[] xml = legacy.convert(skipped);
+        while (true) {
+            Path selected = prompts.saveAs(true);
+            if (selected == null) {
+                return false;
+            }
+            SessionStore converted;
+            try {
+                if (running) {
+                    if (source.owns(selected)) {
+                        throw new IOException("Choose a separate file to preserve the legacy session.");
+                    }
+                    if (!manager.create(selected, xml, prompts)) {
+                        return false;
+                    }
+                    if (!skipped.isEmpty()) {
+                        prompts.skipped(skipped);
+                    }
+                    return true;
+                }
+                converted = destination.write(source, selected, xml, null, prompts::overwrite);
+            } catch (IOException failure) {
+                if (running) {
+                    throw new IOException(selected + "\n" + failure.getMessage(), failure);
+                }
+                prompts.error(selected + "\n" + failure.getMessage());
+                continue;
+            }
+            if (converted != null) {
+                adoptDestination(manager, source, converted, selected);
+                if (!skipped.isEmpty()) {
+                    prompts.skipped(skipped);
+                }
+                return true;
             }
         }
     }

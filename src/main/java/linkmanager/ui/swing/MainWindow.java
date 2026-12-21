@@ -25,18 +25,22 @@ import javax.swing.JTextArea;
 import javax.swing.KeyStroke;
 import javax.swing.SwingWorker;
 import linkmanager.model.Tab;
+import linkmanager.application.session.SessionLifecycle;
+import linkmanager.application.session.SessionLifecycle.Action;
+import linkmanager.application.session.SessionLifecycle.Decision;
 import linkmanager.application.session.SessionEditor;
 import linkmanager.application.session.SessionManager;
 
 /** Displays the session, its menu commands, and the read-only notification pane. */
 public final class MainWindow extends JFrame {
     private final JTextArea notifications;
-    private final SessionEditor editor;
+    private SessionEditor editor;
     private final JMenu edit = new JMenu("Edit");
     private final JTabbedPane tabs = new JTabbedPane();
     private final List<JList<SessionRow>> linkLists = new ArrayList<>();
     private List<Tab> displayed;
-    private boolean saving;
+    private boolean busy;
+    private boolean switching;
     private final SessionManager manager;
 
     /**
@@ -54,13 +58,19 @@ public final class MainWindow extends JFrame {
         addWindowListener(new WindowAdapter() {
             @Override
             public void windowClosing(WindowEvent event) {
-                exit();
+                request(Action.EXIT);
             }
         });
 
         notifications = new JTextArea("Startup session: " + session, 5, 40);
-        manager.onNotification(message -> javax.swing.SwingUtilities.invokeLater(
-                () -> notifications.append("\n" + message)));
+        manager.onNotification(message -> {
+            SessionEditor origin = manager.editor();
+            javax.swing.SwingUtilities.invokeLater(() -> {
+                if (origin == manager.editor() && origin != null) {
+                    notifications.append("\n" + message);
+                }
+            });
+        });
         tabs.putClientProperty("html.disable", Boolean.TRUE);
         rebuildTabs();
         setJMenuBar(createMenuBar());
@@ -155,7 +165,7 @@ public final class MainWindow extends JFrame {
 
     /** Restores an earlier immutable tab snapshot without writing to disk. */
     private void undo(boolean all) {
-        if (!editor.canUndo() || saving) {
+        if (!editor.canUndo() || switching) {
             return;
         }
         if (all && JOptionPane.showConfirmDialog(this, "Restore the session from when the session opened?",
@@ -169,93 +179,100 @@ public final class MainWindow extends JFrame {
         }
     }
 
-    /** Release on a worker before disposing the last window. */
-    private void release() {
-        saving = true;
-        setEnabled(false);
-        new Thread(() -> {
-            try {
-                manager.close();
-                javax.swing.SwingUtilities.invokeLater(this::dispose);
-            } catch (java.io.IOException failure) {
-                javax.swing.SwingUtilities.invokeLater(() -> {
-                    saving = false;
-                    setEnabled(true);
-                    JOptionPane.showMessageDialog(this, failure.getMessage());
-                });
-            }
-        }, "session-close").start();
-    }
-
-    private void exit() {
-        if (saving) {
-            return;
-        }
+    /** Ask on the EDT. Closing the prompt never authorizes a write or discard. */
+    private Decision decide(Action action) {
         if (!editor.hasPendingChanges()) {
-            release();
-        } else {
-            save(true);
+            return Decision.CLEAN;
         }
+        boolean save = action == Action.SAVE;
+        String[] choices = save ? new String[]{"Save", "Cancel"} : new String[]{"Save", "Discard", "Cancel"};
+        int answer = JOptionPane.showOptionDialog(this, "Save changes to " + manager.path() + "?",
+                "Link Manager", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[0]);
+        if (answer == 0) {
+            return Decision.SAVE;
+        }
+        return !save && answer == 1 ? Decision.DISCARD : Decision.CANCEL;
     }
 
-    /** Confirms on the event thread, then saves a stable snapshot on a worker. */
-    private void save(boolean closing) {
-        if (saving || !editor.hasPendingChanges()) {
+    /** One gate for menu accelerators and window closing, including nested modal event loops. */
+    private void request(Action action) {
+        if (busy) {
             return;
         }
-        String[] choices = closing ? new String[]{"Save", "Discard", "Cancel"} : new String[]{"Save", "Cancel"};
-        int choice = JOptionPane.showOptionDialog(this, "Save changes to the session file?",
-                "Link Manager", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[0]);
-        if (closing && choice == 1) {
-            release();
-        }
-        if (choice != 0) {
+        busy = true;
+        SessionEditor.Revision revision = editor.revision();
+        Decision decision = decide(action);
+        if (decision == Decision.CANCEL) {
+            busy = false;
             return;
         }
-
-        SessionEditor.Revision confirmed = editor.revision();
-        saving = true;
-        setEnabled(!closing);
-        new SwingWorker<Void, Void>() {
+        switching = action != Action.SAVE;
+        linkmanager.LinkManagerApp.Dialogs dialogs = new linkmanager.LinkManagerApp.Dialogs(
+                this, manager.path().getParent());
+        if (switching) {
+            setEnabled(false);
+            linkLists.forEach(list -> list.setEnabled(false));
+        }
+        new SwingWorker<Boolean, Void>() {
             @Override
-            protected Void doInBackground() throws Exception {
-                editor.save(confirmed);
-                return null;
+            protected Boolean doInBackground() throws Exception {
+                return SessionLifecycle.run(manager, action, revision, decision, dialogs,
+                        message -> javax.swing.SwingUtilities.invokeLater(() -> notifications.append("\n" + message)));
             }
 
             @Override
             protected void done() {
-                saving = false;
-                setEnabled(true);
                 try {
-                    get();
-                    notifications.append("\nSession saved.");
-                    if (manager.saveWarning() != null) {
-                        JOptionPane.showMessageDialog(MainWindow.this, manager.saveWarning(),
-                                "Session saved", JOptionPane.WARNING_MESSAGE);
-                    }
-                    if (closing) {
-                        release();
+                    if (!get()) {
+                        notifications.append("\nCanceled.");
                     }
                 } catch (ExecutionException failure) {
-                    JOptionPane.showMessageDialog(MainWindow.this, failure.getCause().getMessage(),
-                            "Session not saved", JOptionPane.ERROR_MESSAGE);
+                    Throwable cause = failure.getCause();
+                    String reason = cause.getMessage() == null ? cause.toString() : cause.getMessage();
+                    notifications.append("\n" + reason);
+                    JOptionPane.showMessageDialog(MainWindow.this, reason, "File command failed",
+                            JOptionPane.ERROR_MESSAGE);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
-                    notifications.append("\nCould not confirm save.");
+                } finally {
+                    finish();
                 }
             }
         }.execute();
     }
 
+    /** Rebind every session-specific component after the worker publishes a new editor. */
+    private void finish() {
+        if (editor != manager.editor()) {
+            editor.detach();
+            editor = manager.editor();
+            if (editor == null) {
+                dispose();
+                return;
+            }
+            editor.onChange(this::refreshSession);
+            rebuildTabs();
+            tabs.setSelectedIndex(0);
+            notifications.append("\nActive session: " + manager.path());
+        }
+        if (switching) {
+            linkLists.forEach(list -> list.setEnabled(true));
+            setEnabled(true);
+            toFront();
+            linkLists.get(tabs.getSelectedIndex()).requestFocusInWindow();
+        }
+        switching = false;
+        busy = false;
+    }
+
     private JMenuBar createMenuBar() {
         JMenu file = new JMenu("File");
-        file.add(menuItem("Open", "ctrl O", null, null, Collections.emptyList()));
-        file.add(menuItem("New", "ctrl N", null, null, Collections.emptyList()));
+        file.add(action("New", "ctrl N", () -> request(Action.NEW)));
+        file.add(action("Open", "ctrl O", () -> request(Action.OPEN)));
         file.addSeparator();
-        file.add(action("Save", "ctrl S", () -> save(false)));
+        file.add(action("Save", "ctrl S", () -> request(Action.SAVE)));
         file.addSeparator();
-        file.add(action("Exit", "alt F4", this::exit));
+        file.add(action("Exit", "alt F4", () -> request(Action.EXIT)));
 
         JMenu help = new JMenu("Help");
         help.add(menuItem("About", null, null, null, Collections.emptyList()));

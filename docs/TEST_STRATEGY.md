@@ -4,7 +4,7 @@ Use the [functional requirements](FUNCTIONAL_REQUIREMENTS.md) for expected behav
 
 ## First prototype
 
-### Phase 1 through Phase 4 checks
+### Phase 1 through Phase 5 checks
 
 From the repository root in PowerShell, set JAVA_HOME to the Java 8 JDK. These are standalone assertion harnesses. Maven test compilation alone does not execute them. Use the actual local repository path if Maven is configured to use another location.
 
@@ -25,6 +25,11 @@ if ($LASTEXITCODE) { throw "Transaction regression" }
 if ($LASTEXITCODE) { throw "Recovery regression" }
 & $java -ea -cp $cp linkmanager.storage.session.StartupCheck --aliases
 if ($LASTEXITCODE) { throw "Startup regression" }
+& $java -ea -cp $cp linkmanager.storage.session.LifecycleCheck --aliases
+if ($LASTEXITCODE) { throw "Runtime lifecycle regression" }
+# Interactive desktop only. Opens an isolated frame and drives three owned pickers.
+& $java -ea -cp $cp linkmanager.platform.windows.FileMenuCheck
+if ($LASTEXITCODE) { throw "File menu regression" }
 # Interactive Windows desktop only. Briefly displays four self-driven native dialogs.
 & $java -ea -cp $cp linkmanager.platform.windows.DialogCheck
 if ($LASTEXITCODE) { throw "Native dialog regression" }
@@ -43,6 +48,12 @@ Repeat with the packaged UI, the real 1.0 fixtures, existing mapped views, alter
 On Windows 11 x64 with Java 8u101 (`1.8.0_101-b13`), build a two-process console harness against synthetic session files on local storage. Probe JNA in `platform.windows` with a read/write `CreateFileW` handle and share mode zero. Hold that actual file handle through write, truncate, flush and readback. From a second process, test pre-existing content handles, competing reads and writes, mapped access, rename and replacement, including through aliases. Verify that access resumes after release or process termination.
 
 Extend the harness in `storage.session` to stage exact prior bytes in a program-local ledger before mutation. Probe SQLite JDBC behind the internal `storage.ledger` contract. Inject denial before mutation, short writes, failures during flush and rollback, and termination immediately before and after durable commit. Verify byte equality, identity, restart outcome and recovery eligibility. Repeat from a second portable origin with the original ledger unavailable, including a complete uncommitted XML image. Record which states that origin can actually detect. Keep native and ledger types inside their adapters so either candidate can be replaced independently.
+
+### Runtime File coverage
+
+LifecycleCheck uses scripted answers, synthetic sessions, real Windows ownership and SQLite failure triggers. It checks failed Save before each command, blocked discard, rollback after failed generation exchange, provisional discard, conversion, alias reopen and replacement, history and shutdown. Child JVMs halt before and after destination commit. Verify the startup selection, restored or committed bytes and recovery eligibility together. Omit --aliases only on hosts that prohibit hard links.
+
+FileMenuCheck invokes menu items on the EDT, checks accelerator assignments, drives New and repeated Open including the held file, sends a conflicting close event, verifies tab refresh and Undo, and closes the window. Manually verify physical keystrokes, focus restoration, prompt dismissal, drag and drop after switching, and multi-monitor behavior. Repeat the storage and timing gates on the supported release matrix.
 
 ## Verification coverage
 

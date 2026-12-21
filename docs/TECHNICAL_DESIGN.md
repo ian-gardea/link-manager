@@ -155,6 +155,14 @@ The same SQLite transaction that records COMMITTED retires covered and now-clean
 
 `RecoveryOwner` holds one Windows-exclusive UUID lease across switches. After interruption the file remains and Windows releases its handle. The claim API takes the newest available lease, rechecks the exact capture, verifies the envelope and parses the XML. Sharing violations skip live owners. Closing a claim preserves the copy. A missing or unverifiable lease for an automatic capture is an error.
 
+### Phase 5 runtime File commands
+
+MainWindow routes menu accelerators and window closing through one EDT request gate. It freezes the revision before asking for authorization. Closing a prompt cancels. A clean Save reports that nothing changed. Ordinary Save leaves editing available after confirmation. Other requests disable the window and drop targets until completion. The worker uses the frame HWND for Unicode common dialogs and marshals Swing prompts to the EDT. SessionLifecycle runs an authorized Save before opening a picker or exiting. A failed Save stops the request. Canceling later does not undo a successful Save.
+
+Runtime Open shares the startup classifier and conversion flow without claiming orphan recovery. Reopening the active object reuses its handle. Discard remains provisional until the switch commits. For an existing version 2 file the settings patch and old generation retirement share a decision. New and runtime conversion use the destination operation `switch/<old UUID>/<new UUID>`. The transaction digest covers both IDs. After XML flush and verification, the COMMITTED decision deletes the old capture, changes the generation under the live owner lease, resets revision counters and baseline hashes, and records the startup patch. Failed decisions roll back the destination and retain the old generation. The runtime adopts the committed generation without a second registration or discard. INI materialization can retry on restart. The new editor gets fresh history, capture scheduling, list handlers and an opening snapshot.
+
+Exit retires recovery before closing the session and owner lease. A failed retirement leaves the worker and window available. Process termination bypasses intentional retirement.
+
 ### Phase 4 startup and selection
 
 `SessionStartup` resolves the effective INI and calls `SessionStore.reserve` to acquire and reconcile the configured object before normal parsing. Only this path can enter recovery. A locked or unavailable custom file goes directly to Open Existing File or Cancel. A missing portable default offers Create, Import or Cancel under NFR-02. The conflicting automatic creation sentence in the functional requirements still needs harmonization. A valid alternative is registered and remembered after validation. A failed import returns to the missing-default choices. A failed error-flow selection returns to the error choices.

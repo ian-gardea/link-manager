@@ -52,7 +52,7 @@ final class SessionTransaction {
             }
             // Retry an interrupted intent only with CREATE_NEW, never by adopting an existing file.
             if (previous != null && (previous.destination() || operation.startsWith(SaveLedger.RECOVER)
-                    || operation.startsWith(SaveLedger.CONVERT))) {
+                    || operation.startsWith(SaveLedger.SWITCH) || operation.startsWith(SaveLedger.CONVERT))) {
                 throw problem("Reconcile the previous creation before selecting this destination.");
             }
             intent = previous == null ? ledger.begin(null, null, blank, operation, 0) : previous;

@@ -53,9 +53,14 @@ public final class SessionEditor {
 
     /** Starts clean at the opening snapshot. */
     public SessionEditor(List<Tab> tabs, SaveAction persistence) {
+        this(tabs, persistence, java.util.UUID.randomUUID().toString());
+    }
+
+    /** Adopt the generation already committed with a destination write. */
+    SessionEditor(List<Tab> tabs, SaveAction persistence, String generation) {
         this.persistence = persistence;
         current = saved = opening = Collections.unmodifiableList(new ArrayList<>(tabs));
-        revision = new Revision(java.util.UUID.randomUUID().toString(), 0, current);
+        revision = new Revision(generation, 0, current);
     }
 
     /** Register before publishing the editor. Callback only queues work and can run on either thread. */
@@ -76,6 +81,12 @@ public final class SessionEditor {
     /** Registers a synchronous callback for edits and undo operations. */
     public void onChange(Runnable listener) {
         listeners.add(listener);
+    }
+
+    /** Disconnect the retired view and recovery scheduler after a switch. */
+    public void detach() {
+        listeners.clear();
+        recovery = ignored -> { };
     }
 
     public boolean hasPendingChanges() {

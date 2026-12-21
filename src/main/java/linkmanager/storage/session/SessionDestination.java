@@ -53,6 +53,23 @@ public final class SessionDestination {
      */
     public SessionStore write(SessionStore source, Path selected, byte[] xml, String capture,
             Predicate<Path> overwrite) throws IOException {
+        String operation = capture == null ? SaveLedger.CONVERT + UUID.randomUUID() : SaveLedger.RECOVER + capture;
+        return write(source, selected, xml, operation, capture != null, overwrite, overwrite);
+    }
+
+    /** Commit New or converted XML and exchange recovery generations in the same decision.
+     * Null XML requests a fresh Default tab. The caller retains the active handle on cancellation. */
+    public SessionStore switchTo(SessionStore active, Path selected, byte[] xml, String oldId, String nextId,
+            Predicate<Path> overwrite, Predicate<Path> replaceActive) throws IOException {
+        if (xml == null) {
+            xml = SessionWriter.encode(SessionReader.read(new java.io.ByteArrayInputStream(DefaultSession.contents())));
+        }
+        return write(active, selected, xml, SaveLedger.SWITCH + oldId + "/" + nextId,
+                true, overwrite, replaceActive);
+    }
+
+    private SessionStore write(SessionStore source, Path selected, byte[] xml, String operation,
+            boolean allowSource, Predicate<Path> overwrite, Predicate<Path> replaceActive) throws IOException {
         if (!selected.isAbsolute() || selected.getFileName() == null) {
             throw new IOException("Choose an absolute session file path.");
         }
@@ -66,12 +83,11 @@ public final class SessionDestination {
                 && Files.isSameFile(program, selected.getParent())) {
             throw new IOException("Choose a different filename. This name is reserved for application data.");
         }
-        String operation = capture == null ? SaveLedger.CONVERT + UUID.randomUUID() : SaveLedger.RECOVER + capture;
         if (source.owns(selected)) {
-            if (capture == null) {
+            if (!allowSource) {
                 throw new IOException("Choose a separate file to preserve the legacy session.");
             }
-            if (!overwrite.test(selected)) {
+            if (!replaceActive.test(selected)) {
                 return null;
             }
             source.replace(selected, xml, operation);

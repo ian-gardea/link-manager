@@ -11,7 +11,7 @@ import linkmanager.storage.session.SessionStore;
 public final class SessionManager implements AutoCloseable {
     private final Path program;
     private SessionStore active;
-    private SessionEditor editor;
+    private volatile SessionEditor editor;
     private Path path;
     private final RecoveryStore recovery;
     private RecoveryOwner owner;
@@ -39,6 +39,47 @@ public final class SessionManager implements AutoCloseable {
         activate(selected, false, true);
     }
 
+    /** Open on the lifecycle worker, holding the old store through conversion or validation. */
+    boolean open(Path selected, SessionStartup.Prompts prompts) throws IOException {
+        if (active.owns(selected)) {
+            open(selected);
+            return true;
+        }
+        SessionStore source = SessionStore.reserve(program, selected);
+        try {
+            linkmanager.storage.session.LegacySession legacy = source.inspect();
+            if (legacy != null) {
+                return SessionStartup.convert(program, prompts, this, source, selected, legacy);
+            }
+            adopt(selected, source, true);
+            return true;
+        } finally {
+            if (source != active) {
+                release(source);
+            }
+        }
+    }
+
+    /** Null XML creates a blank session. A committed destination already owns its new generation. */
+    boolean create(Path selected, byte[] xml, SessionStartup.Prompts prompts) throws IOException {
+        String generation = java.util.UUID.randomUUID().toString();
+        SessionStore target = new linkmanager.storage.session.SessionDestination(program).switchTo(
+                active, selected, xml, editor.revision().generation, generation,
+                prompts::overwrite, prompts::replaceActive);
+        if (target == null) {
+            return false;
+        }
+        worker.stop();
+        SessionEditor next = new SessionEditor(target.initialTabs(), target::save, generation);
+        worker = capture(next);
+        publish(selected, target, next);
+        materialize();
+        if (target.warning() != null) {
+            notifications.accept(target.warning());
+        }
+        return true;
+    }
+
     /** Keep the former owner and edits intact until candidate preparation succeeds. */
     void activate(Path selected, boolean create, boolean remember) throws IOException {
         SessionStore candidate = new SessionStore(program, selected, create);
@@ -58,17 +99,33 @@ public final class SessionManager implements AutoCloseable {
     void adopt(Path selected, SessionStore candidate, boolean remember) throws IOException {
         SessionEditor next = new SessionEditor(candidate.initialTabs(), candidate::save);
         attach(candidate, next, selected, remember);
+        publish(selected, candidate, next);
+    }
+
+    private void publish(Path selected, SessionStore candidate, SessionEditor next) {
         SessionStore previous = active;
         active = candidate;
         editor = next;
         path = selected;
-        if (previous != null) {
-            try {
-                previous.close();
-            } catch (IOException cleanup) {
-                notifications.accept("Session switched. Previous handle cleanup failed. " + cleanup);
-            }
+        if (previous != null && previous != candidate) {
+            release(previous);
         }
+    }
+
+    private void release(SessionStore store) {
+        try {
+            store.close();
+        } catch (IOException cleanup) {
+            notifications.accept("Session handle cleanup failed. " + cleanup);
+        }
+    }
+
+    private CaptureWorker capture(SessionEditor next) {
+        return new CaptureWorker(next, recovery, message -> {
+            if (editor == next) {
+                notifications.accept(message);
+            }
+        });
     }
 
     /** Keep the previous generation eligible through candidate validation and settings publication. */
@@ -82,7 +139,7 @@ public final class SessionManager implements AutoCloseable {
         try {
             recovery.register(owner.id(), next.revision().generation, selected, store.identity(),
                     store.contents(), next.tabs());
-            candidate = new CaptureWorker(next, recovery, message -> notifications.accept(message));
+            candidate = capture(next);
             if (worker != null) {
                 worker.discard(remember ? selected : null);
             } else if (remember) {
@@ -107,6 +164,10 @@ public final class SessionManager implements AutoCloseable {
             }
             throw failure;
         }
+        materialize();
+    }
+
+    private void materialize() {
         try {
             recovery.materialize(null);
         } catch (IOException deferred) {
@@ -144,13 +205,14 @@ public final class SessionManager implements AutoCloseable {
     public void close() throws IOException {
         if (active != null) {
             worker.discard(null);
-            active.close();
-            owner.close();
-            worker = null;
-            owner = null;
-            active = null;
-            editor = null;
-            path = null;
+            // Retirement committed. Attempt both releases even if the first close fails.
+            try (RecoveryOwner lease = owner; SessionStore store = active) {
+                worker = null;
+                owner = null;
+                active = null;
+                editor = null;
+                path = null;
+            }
         }
     }
 }

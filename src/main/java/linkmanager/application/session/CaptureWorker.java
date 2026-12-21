@@ -105,6 +105,11 @@ final class CaptureWorker {
     /** Retire durably before stopping. A failed discard leaves the current worker usable. */
     void discard(java.nio.file.Path next) throws IOException {
         store.discard(generation, next);
+        stop();
+    }
+
+    /** A destination commit can perform the durable discard itself. */
+    void stop() {
         synchronized (this) {
             stopped = true;
             latest = null;

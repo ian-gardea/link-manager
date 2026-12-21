@@ -47,7 +47,7 @@ final class LinkDragHandler extends TransferHandler {
 
     @Override
     public boolean canImport(TransferSupport support) {
-        return dragged != null && support.isDrop() && support.getComponent() == list
+        return list.isEnabled() && dragged != null && support.isDrop() && support.getComponent() == list
                 && ((JList.DropLocation) support.getDropLocation()).getIndex() > 0;
     }
 
