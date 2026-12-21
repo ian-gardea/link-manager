@@ -91,7 +91,7 @@ final class SessionEditingController {
         SessionValidator.name(value);
         if (row == null) edits.renameTab(value);
         else if (row.link != null) edits.renameLink(row.section, row.link, value);
-        else edits.editSection(row.section, s -> new Section(s.id, value, s.links));
+        else edits.renameSection(row.section, value);
     }
 
     /** Run a menu command. Modal cancellation and stale prompts leave history unchanged. */

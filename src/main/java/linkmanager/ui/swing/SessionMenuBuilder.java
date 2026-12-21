@@ -187,7 +187,7 @@ final class SessionMenuBuilder {
             item.setAccelerator(KeyStroke.getKeyStroke(shortcut));
         }
         if (tab == null || item.getText().startsWith("Run")) {
-            if (tab == null) item.addActionListener(e -> window.notifyUser("\n" + item.getText()));
+            if (tab == null) item.addActionListener(e -> window.notifyUser(item.getText()));
             else item.setEnabled(false);
             return item;
         }

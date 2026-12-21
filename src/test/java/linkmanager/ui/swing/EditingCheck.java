@@ -53,7 +53,7 @@ public final class EditingCheck {
         check(e, () -> e.commands(0).clear());
         check(e, () -> e.commands(0).renameTab("雪 & < >"));
         check(e, () -> e.commands(0).addSection(one,"Split"));
-        check(e, () -> e.commands(0).editSection(first, s -> new Section(s.id,"Renamed",s.links)));
+        check(e, () -> e.commands(0).renameSection(first, "Renamed"));
         check(e, () -> e.commands(0).boundary(sections.get(1),one,false));
         for (boolean merge : new boolean[]{true,false}) {
             check(e, () -> {
@@ -309,6 +309,18 @@ public final class EditingCheck {
                 SwingUtilities.invokeAndWait(() -> {
                     frame[0] = new MainWindow(manager);
                     frame[0].setVisible(true);
+                });
+                SwingUtilities.invokeAndWait(() -> {
+                    for (int i = 1; i <= 30; i++) frame[0].notifyUser("Message " + i);
+                });
+                SwingUtilities.invokeAndWait(() -> {
+                    JTextArea area = child(frame[0], JTextArea.class);
+                    JScrollPane pane = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, area);
+                    JScrollBar bar = pane.getVerticalScrollBar();
+                    assert bar.isVisible() && bar.getValue() + bar.getVisibleAmount() == bar.getMaximum();
+                    bar.setValue(0);
+                    assert bar.getValue() == 0 && area.getText().startsWith("Startup session:");
+                    assert area.getText().endsWith("Message 30");
                 });
                 SwingUtilities.invokeAndWait(() -> interaction(frame[0],editor));
                 for (int i = 1; i <= 5; i++) {

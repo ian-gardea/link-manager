@@ -70,7 +70,7 @@ public final class MainWindow extends JFrame {
             SessionEditor origin = manager.editor();
             javax.swing.SwingUtilities.invokeLater(() -> {
                 if (origin == manager.editor() && origin != null) {
-                    notifications.append("\n" + message);
+                    notifyUser(message);
                 }
             });
         });
@@ -106,6 +106,8 @@ public final class MainWindow extends JFrame {
         }));
 
         notifications.setEditable(false);
+        notifications.setLineWrap(true);
+        notifications.setWrapStyleWord(true);
         notifications.getAccessibleContext().setAccessibleName("Notifications");
         JScrollPane notificationPane = new JScrollPane(notifications);
         notificationPane.setBorder(new TitledBorder("Notifications"));
@@ -136,7 +138,7 @@ public final class MainWindow extends JFrame {
             int index = linkLists.size();
             JList<SessionRow> links = new JList<>(SessionRow.rows(tab));
             links.setTransferHandler(new SessionTransferHandler(links, editor, index,
-                    message -> notifications.append("\n" + message)));
+                    this::notifyUser));
             links.addMouseListener(new InlineRenameEditor(tabs, () -> editor));
             links.addFocusListener(new java.awt.event.FocusAdapter() {
                 @Override public void focusLost(java.awt.event.FocusEvent event) { consecutive = false; }
@@ -198,7 +200,7 @@ public final class MainWindow extends JFrame {
     }
 
     /** Updates only changed tab projections, keeping the active drag source alive. */
-    private void refreshSession() {
+    private void refreshSession(String message) {
         consecutive = false;
         refreshing = true;
         if (tabs.getTabCount() != editor.tabs().size()) {
@@ -228,8 +230,7 @@ public final class MainWindow extends JFrame {
         }
         refreshing = false;
         refreshEditMenu();
-        notifications.append(editor.hasPendingChanges() ? "\nSession changed. Press Ctrl+S to save."
-                : "\nSaved session restored.");
+        notifyUser(message + (editor.hasPendingChanges() ? ". Press Ctrl+S to save." : ". Saved session restored."));
     }
 
     /** Restores an earlier immutable tab snapshot without writing to disk. */
@@ -292,19 +293,19 @@ public final class MainWindow extends JFrame {
             @Override
             protected Boolean doInBackground() throws Exception {
                 return SessionLifecycle.run(manager, action, revision, decision, dialogs,
-                        message -> javax.swing.SwingUtilities.invokeLater(() -> notifications.append("\n" + message)));
+                        message -> javax.swing.SwingUtilities.invokeLater(() -> notifyUser(message)));
             }
 
             @Override
             protected void done() {
                 try {
                     if (!get()) {
-                        notifications.append("\nCanceled.");
+                        notifyUser("Canceled.");
                     }
                 } catch (ExecutionException failure) {
                     Throwable cause = failure.getCause();
                     String reason = cause.getMessage() == null ? cause.toString() : cause.getMessage();
-                    notifications.append("\n" + reason);
+                    notifyUser(reason);
                     JOptionPane.showMessageDialog(MainWindow.this, reason, "File command failed",
                             JOptionPane.ERROR_MESSAGE);
                 } catch (InterruptedException interrupted) {
@@ -328,7 +329,7 @@ public final class MainWindow extends JFrame {
             editor.onChange(this::refreshSession);
             rebuildTabs();
             tabs.setSelectedIndex(0);
-            notifications.append("\nActive session: " + manager.path());
+            notifyUser("Active session: " + manager.path());
         }
         if (switching) {
             linkLists.forEach(list -> list.setEnabled(true));
@@ -371,6 +372,11 @@ public final class MainWindow extends JFrame {
     SessionEditor currentEditor() { return editor; }
     boolean isSwitching() { return switching; }
     void resetSelectionCycle() { consecutive = false; }
-    void notifyUser(String message) { notifications.append(message); }
+
+    /** Show each new message while retaining the full scrollback. */
+    void notifyUser(String message) {
+        notifications.append("\n" + message);
+        notifications.setCaretPosition(notifications.getDocument().getLength());
+    }
     JList<SessionRow> listAt(int index) { return linkLists.get(index); }
 }

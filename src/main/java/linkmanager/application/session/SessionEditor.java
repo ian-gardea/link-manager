@@ -33,10 +33,20 @@ public final class SessionEditor {
         }
     }
 
+    private static final class UndoEntry {
+        final List<Tab> before;
+        final String description;
+
+        UndoEntry(List<Tab> before, String description) {
+            this.before = before;
+            this.description = description;
+        }
+    }
+
     private final SaveAction persistence;
     private final List<Tab> opening;
-    private final Deque<List<Tab>> history = new ArrayDeque<>();
-    private final List<Runnable> listeners = new ArrayList<>();
+    private final Deque<UndoEntry> history = new ArrayDeque<>();
+    private final List<Consumer<String>> listeners = new ArrayList<>();
     private volatile List<Tab> current;
     private volatile List<Tab> saved;
     private volatile Revision revision;
@@ -71,7 +81,7 @@ public final class SessionEditor {
     }
 
     /** Registers a synchronous callback for edits and undo operations. */
-    public void onChange(Runnable listener) {
+    public void onChange(Consumer<String> listener) {
         listeners.add(listener);
     }
 
@@ -91,6 +101,10 @@ public final class SessionEditor {
 
     /** Applies one command to a private copy. No-ops and rejected edits leave history intact. */
     public boolean edit(Consumer<List<Tab>> command) {
+        return edit("Session changed", command);
+    }
+
+    boolean edit(String message, Consumer<List<Tab>> command) {
         List<Tab> draft = new ArrayList<>(current);
         command.accept(draft);
         if (draft.isEmpty() || draft.contains(null)) {
@@ -99,29 +113,30 @@ public final class SessionEditor {
         if (draft.equals(current)) {
             return false;
         }
-        history.push(current);
-        publish(Collections.unmodifiableList(new ArrayList<>(draft)));
+        history.push(new UndoEntry(current, message));
+        publish(message, Collections.unmodifiableList(new ArrayList<>(draft)));
         return true;
     }
 
-    private void publish(List<Tab> next) {
+    private void publish(String message, List<Tab> next) {
         current = next;
         revision = new Revision(revision.generation, revision.number + 1, next);
         recovery.accept(revision);
-        listeners.forEach(Runnable::run);
+        listeners.forEach(listener -> listener.accept(message));
     }
 
     /** Reverses one command, including an edit already saved. */
     public void undo() {
         if (canUndo()) {
-            publish(history.pop());
+            UndoEntry entry = history.pop();
+            publish("Undid \"" + entry.description + "\"", entry.before);
         }
     }
 
     /** Restores the opening snapshot without changing the saved baseline. */
     public void undoAll() {
         history.clear();
-        publish(opening);
+        publish("Opening session restored", opening);
     }
 
     /** Advances the baseline only after successful persistence. Throws IOException on failure. */

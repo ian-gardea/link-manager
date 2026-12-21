@@ -37,8 +37,12 @@ public final class SessionEditCommands {
         throw new IllegalArgumentException("Tab is no longer available.");
     }
 
-    private boolean apply(java.util.function.Consumer<List<Tab>> change) {
-        return revision == editor.revision() && editor.edit(change);
+    private static String linkLabel(List<Link> links) {
+        return links.size() == 1 ? "Link " + links.get(0).name : links.size() + " links";
+    }
+
+    private boolean apply(String message, java.util.function.Consumer<List<Tab>> change) {
+        return revision == editor.revision() && editor.edit(message, change);
     }
 
     private static String id() {
@@ -56,12 +60,12 @@ public final class SessionEditCommands {
         int n = 1;
         while (names.contains("Tab " + n)) n++;
         Tab added = blank("Tab " + n);
-        return apply(tabs -> tabs.add(gap, added));
+        return apply("Tab " + added.name + " added", tabs -> tabs.add(gap, added));
     }
 
     /** Restore the blank layout atomically on final deletion. */
     public boolean deleteTab() {
-        return apply(tabs -> {
+        return apply("Tab " + tab.name + " deleted", tabs -> {
             tabs.remove(index);
             if (tabs.isEmpty()) tabs.add(blank("Default"));
         });
@@ -70,16 +74,17 @@ public final class SessionEditCommands {
     /** Change projection without touching stored order. */
     public boolean sort(String mode) {
         if (!mode.matches("CUSTOM|NAME|TYPE")) return false;
-        return apply(tabs -> tabs.set(index, tab.withSort(mode)));
+        return apply("Tab " + tab.name + " sorted by " + mode.toLowerCase(Locale.ROOT) + " order",
+                tabs -> tabs.set(index, tab.withSort(mode)));
     }
 
     /** Remove all contents while retaining tab metadata. */
     public boolean clear() {
-        return replace(Collections.emptyList(), null);
+        return replace(Collections.emptyList(), null, "Tab " + tab.name + " cleared");
     }
 
     /** Rebuild memberships after moving or removing headers, repairing leading orphans. */
-    private boolean replace(List<Object> sequence, String folder) {
+    private boolean replace(List<Object> sequence, String folder, String message) {
         List<Section> sections = new ArrayList<>();
         Section header = null;
         List<Link> links = new ArrayList<>();
@@ -96,7 +101,7 @@ public final class SessionEditCommands {
         if (header != null) sections.add(header.withLinks(links));
         boolean rename = folder != null && tab.automaticName && tab.sections.isEmpty();
         Tab updated = tab.withSections(sections);
-        return apply(tabs -> tabs.set(index, rename ? updated.withName(SessionValidator.name(folder)) : updated));
+        return apply(message, tabs -> tabs.set(index, rename ? updated.withName(SessionValidator.name(folder)) : updated));
     }
 
     private int gap(Object anchor) {
@@ -108,7 +113,7 @@ public final class SessionEditCommands {
     /** Split after a manual anchor, or append when absent. */
     public boolean addSection(Object anchor, String title) {
         rows().add(gap(anchor), new Section(id(), SessionValidator.name(title), Collections.emptyList()));
-        return replace(rows(), null);
+        return replace(rows(), null, "Section " + title + " added");
     }
 
     /** Insert a new link or one ordered folder batch after the anchor. */
@@ -116,7 +121,7 @@ public final class SessionEditCommands {
         if (links.isEmpty()) return false;
         links.forEach(SessionValidator::validate);
         rows().addAll(gap(anchor), links);
-        return replace(rows(), folder);
+        return replace(rows(), folder, linkLabel(links) + (folder == null ? " added" : " imported from " + folder));
     }
 
     /** Move just one header to the gap following the visible predecessor. */
@@ -125,7 +130,7 @@ public final class SessionEditCommands {
         int old = gap(header) - 1;
         rows().remove(old);
         rows().add(first ? 0 : gap(anchor), header);
-        return replace(rows(), null);
+        return replace(rows(), null, "Section " + header.name + " moved");
     }
 
     /** Delete using original memberships before any sections are rebuilt. */
@@ -137,7 +142,8 @@ public final class SessionEditCommands {
             if (!merge) removed.addAll(section.links);
         }
         rows().removeAll(removed);
-        return replace(rows(), null);
+        String label = selected.size() == 1 ? "Section " + selected.get(0).name : selected.size() + " sections";
+        return replace(rows(), null, label + (merge ? " deleted and links merged" : " deleted with links"));
     }
 
     /** Append in source display order to a section or the destination tab's end. */
@@ -164,7 +170,7 @@ public final class SessionEditCommands {
             kept.removeAll(selected);
             source.add(old.withLinks(kept));
         }
-        return apply(tabs -> {
+        return apply(linkLabel(links) + " moved to tab " + target.name, tabs -> {
             tabs.set(index, tab.withSections(source));
             tabs.set(destination, target.withSections(sections));
         });
@@ -172,7 +178,8 @@ public final class SessionEditCommands {
 
     /** Renaming a tab explicitly turns off automatic naming. */
     public void renameTab(String name) {
-        apply(tabs -> tabs.set(index, tab.withName(SessionValidator.name(name))));
+        apply("Tab " + tab.name + " renamed to " + name,
+                tabs -> tabs.set(index, tab.withName(SessionValidator.name(name))));
     }
 
     /** Resolve retained references by stable ID after intervening edits. Older files can lack IDs. */
@@ -188,16 +195,21 @@ public final class SessionEditCommands {
     }
 
     /** Applies a section operation as a single undoable edit. */
-    public boolean editSection(Section section, UnaryOperator<Section> operation) {
+    public void renameSection(Section section, String name) {
+        editSection(section, "Section " + section.name + " renamed to " + name,
+                old -> new Section(old.id, SessionValidator.name(name), old.links));
+    }
+
+    private void editSection(Section section, String message, UnaryOperator<Section> operation) {
         List<Section> sections = new ArrayList<>(tab.sections);
         int position = locate(sections, section, item -> item.id);
         sections.set(position, operation.apply(sections.get(position)));
-        return apply(tabs -> tabs.set(index, tab.withSections(sections)));
+        apply(message, tabs -> tabs.set(index, tab.withSections(sections)));
     }
 
     /** Replaces a link in place, preserving its identity and manual position. */
-    private void updateLink(Section section, Link link, UnaryOperator<Link> change) {
-        editSection(section, original -> {
+    private void updateLink(Section section, Link link, String message, UnaryOperator<Link> change) {
+        editSection(section, message, original -> {
             List<Link> links = new ArrayList<>(original.links);
             int position = locate(links, link, item -> item.id);
             links.set(position, change.apply(links.get(position)));
@@ -207,14 +219,15 @@ public final class SessionEditCommands {
 
     /** Renames a link without changing any target fields. */
     public void renameLink(Section section, Link link, String name) {
-        updateLink(section, link, old -> new Link(old.id, SessionValidator.name(name), old.targetType, old.target,
+        updateLink(section, link, "Link " + link.name + " renamed to " + name,
+                old -> new Link(old.id, SessionValidator.name(name), old.targetType, old.target,
                 old.arguments, old.workingDirectory));
     }
 
     /** Replaces all target fields, including APP arguments and the optional working directory. */
     public void updateLinkTarget(Section section, Link link, String type, String target,
             List<String> arguments, String directory) {
-        updateLink(section, link, old -> SessionValidator.validate(
+        updateLink(section, link, "Target updated for link " + link.name, old -> SessionValidator.validate(
                 new Link(old.id, old.name, type, target, arguments, directory)));
     }
 
@@ -225,7 +238,7 @@ public final class SessionEditCommands {
             List<Link> links = new ArrayList<>(section.links);
             sections.add(links.removeAll(selection) ? section.withLinks(links) : section);
         }
-        apply(tabs -> tabs.set(index, tab.withSections(sections)));
+        apply(linkLabel(selection) + " deleted", tabs -> tabs.set(index, tab.withSections(sections)));
     }
 
     /** Derives display order without changing the saved manual sequence. */
@@ -281,6 +294,7 @@ public final class SessionEditCommands {
             sections.add(links.equals(section.links) ? section : section.withLinks(links));
         }
         Tab updated = new Tab(tab.id, tab.name, tab.automaticName, within ? "CUSTOM" : tab.sort, sections);
-        return apply(tabs -> tabs.set(index, updated));
+        return apply(linkLabel(moving) + " moved" + (within ? "" : " to section " + destination.name),
+                tabs -> tabs.set(index, updated));
     }
 }

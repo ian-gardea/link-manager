@@ -107,9 +107,8 @@ final class SessionTransferHandler extends TransferHandler {
                     try {
                         List<Link> links = get();
                         String title = folder.getFileName() == null ? null : folder.getFileName().toString();
-                        report.accept(links.isEmpty() ? "No immediate files found."
-                                : edits.insert(anchor, links, title) ? "Imported " + links.size() + " files."
-                                : "Session changed. Drop the folder again.");
+                        if (links.isEmpty()) report.accept("No immediate files found.");
+                        else if (!edits.insert(anchor, links, title)) report.accept("Session changed. Drop the folder again.");
                     } catch (Exception error) {
                         report.accept("Cannot import " + folder + " - " + error.getMessage());
                     }

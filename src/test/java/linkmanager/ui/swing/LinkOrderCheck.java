@@ -35,7 +35,9 @@ public final class LinkOrderCheck {
                 SwingUtilities.invokeAndWait(() -> {
                     JList<SessionRow> list = new JList<>(SessionRow.rows(editor.tabs().get(0)));
                     SessionTransferHandler handler = new SessionTransferHandler(list, editor, 0);
-                    editor.onChange(() -> {
+                    List<String> messages = new java.util.ArrayList<>();
+                    editor.onChange(messages::add);
+                    editor.onChange(message -> {
                         if (SwingUtilities.isEventDispatchThread()) {
                             list.setModel(SessionRow.rows(editor.tabs().get(0)));
                         }
@@ -43,7 +45,9 @@ public final class LinkOrderCheck {
                     list.setSelectedIndex(1);
                     assert list.getSelectedValue().link.id.equals("a");
                     assert !handler.move(list.getSelectedValuesList(), 2);
+                    assert messages.isEmpty();
                     assert handler.move(list.getSelectedValuesList(), 4);
+                    assert messages.equals(Collections.singletonList("Link A moved"));
                     assert editor.tabs().get(0).sort.equals("CUSTOM");
                     assert list.getSelectedIndex() == 3;
                     assert list.getSelectedValue().link.id.equals("a");
@@ -97,18 +101,19 @@ public final class LinkOrderCheck {
 
     /** Exercises mixed revisions and verifies that undo crosses the last successful save. */
     private static void checkEdits(SessionEditor editor, SessionStore store) throws IOException {
-        int[] changes = {0};
-        editor.onChange(() -> changes[0]++);
+        List<String> changes = new java.util.ArrayList<>();
+        editor.onChange(changes::add);
         Section first = editor.tabs().get(0).sections.get(0);
         Link link = first.links.get(0);
         editor.commands(0).renameLink(first, link, link.name);
-        assert changes[0] == 0 && !editor.canUndo();
+        assert changes.size() == 0 && !editor.canUndo();
         editor.commands(0).renameLink(first, link, "Renamed & edited");
-        assert changes[0] == 1 && editor.hasPendingChanges();
+        assert changes.size() == 1 && editor.hasPendingChanges();
         Section renamed = editor.tabs().get(0).sections.get(0);
         editor.commands(0).renameLink(renamed, renamed.links.get(0), link.name);
         assert !editor.hasPendingChanges();
         editor.undo();
+        assert changes.get(2).equals("Undid \"Link Renamed & edited renamed to " + link.name + "\"");
         assert editor.hasPendingChanges();
         editor.commands(0).updateLinkTarget(renamed, renamed.links.get(0), "APP", "new.exe",
                 Arrays.asList("", "a & b", "  spaced  "), "new directory");
@@ -118,6 +123,7 @@ public final class LinkOrderCheck {
         assert inserted;
         editor.commands(0).deleteLinks(Arrays.asList(first.links.get(1), first.links.get(2)));
         editor.commands(0).renameTab("Edited");
+        String rename = changes.get(changes.size() - 1);
         editor.save();
         assert !editor.hasPendingChanges();
         assert SessionReader.read(new java.io.ByteArrayInputStream(store.contents())).equals(editor.tabs());
@@ -127,6 +133,7 @@ public final class LinkOrderCheck {
         assert tab.sections.get(0).links.get(0).target.equals("new.exe");
         assert tab.sections.get(1).links.get(0).equals(added);
         editor.undo();
+        assert changes.get(changes.size() - 1).equals("Undid \"" + rename + "\"");
         assert editor.hasPendingChanges();
         editor.commands(0).renameTab("Edited");
         assert !editor.hasPendingChanges();
