@@ -105,15 +105,16 @@ public final class SessionFileLock implements AutoCloseable {
 
     /** Volume serial, file index and creation time from BY_HANDLE_FILE_INFORMATION. */
     private String identify(Pointer file) throws IOException {
-        Memory info = new Memory(52);
-        check(api.GetFileType(file) == 1, "Verify disk file");
-        check(api.GetFileInformationByHandle(file, info), "Query file identity");
-        int high = info.getInt(44);
-        int low = info.getInt(48);
-        if ((high | low) == 0 || info.getInt(28) == 0) {
-            throw new IOException(path + ": storage does not provide a verifiable file identity.");
+        try (Memory info = new Memory(52)) {
+            check(api.GetFileType(file) == 1, "Verify disk file");
+            check(api.GetFileInformationByHandle(file, info), "Query file identity");
+            int high = info.getInt(44);
+            int low = info.getInt(48);
+            if ((high | low) == 0 || info.getInt(28) == 0) {
+                throw new IOException(path + ": storage does not provide a verifiable file identity.");
+            }
+            return String.format("%08x-%08x%08x-%016x", info.getInt(28), high, low, info.getLong(4));
         }
-        return String.format("%08x-%08x%08x-%016x", info.getInt(28), high, low, info.getLong(4));
     }
 
     /** Stable key for same-origin rollback discovery across hard links and path aliases. */
@@ -242,9 +243,10 @@ public final class SessionFileLock implements AutoCloseable {
     /** Mark a proven incomplete creation for deletion when this handle closes. */
     public void deleteCreated() throws IOException {
         verify();
-        Memory disposition = new Memory(4);
-        disposition.setInt(0, 1);
-        check(api.SetFileInformationByHandle(handle, 4, disposition, 4), "Remove incomplete default");
+        try (Memory disposition = new Memory(4)) {
+            disposition.setInt(0, 1);
+            check(api.SetFileInformationByHandle(handle, 4, disposition, 4), "Remove incomplete default");
+        }
     }
 
     /** Publish a program-local journal transition without replacing any outstanding record. */

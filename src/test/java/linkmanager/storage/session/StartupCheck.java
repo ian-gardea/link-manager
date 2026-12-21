@@ -100,10 +100,10 @@ public final class StartupCheck {
     /** Create an independent orphan by halting its JVM with the lease held. */
     private static void child(Path program, Path source, String mode, Path target) throws Exception {
         if ("orphan".equals(mode)) {
-            RecoveryOwner owner = new RecoveryOwner(program);
             RecoveryStore recovery = new RecoveryStore(program);
             String generation = UUID.randomUUID().toString();
-            try (SessionStore store = new SessionStore(program, source, false)) {
+            try (RecoveryOwner owner = new RecoveryOwner(program);
+                    SessionStore store = new SessionStore(program, source, false)) {
                 recovery.register(owner.id(), generation, source, store.identity(), store.contents(), store.initialTabs());
                 recovery.publish(generation, 1, xml("Recovered"));
                 Runtime.getRuntime().halt(HALT);

@@ -162,18 +162,19 @@ public final class RecoveryCheck {
 
     /** Terminate with an uncommitted deletion of the last complete capture. */
     private static void child(Path program, Path source) throws Exception {
-        SessionManager manager = new SessionManager(program);
-        manager.open(source);
-        SessionEditor editor = manager.editor();
-        editor.commands(0).renameTab("Orphan");
-        await(program, editor.revision(), System.nanoTime());
-        System.out.println("ready");
-        System.out.flush();
-        System.in.read();
-        try (Connection db = connection(program); Statement sql = db.createStatement()) {
-            sql.execute("BEGIN IMMEDIATE");
-            sql.execute("DELETE FROM captures");
-            Runtime.getRuntime().halt(73);
+        try (SessionManager manager = new SessionManager(program)) {
+            manager.open(source);
+            SessionEditor editor = manager.editor();
+            editor.commands(0).renameTab("Orphan");
+            await(program, editor.revision(), System.nanoTime());
+            System.out.println("ready");
+            System.out.flush();
+            System.in.read();
+            try (Connection db = connection(program); Statement sql = db.createStatement()) {
+                sql.execute("BEGIN IMMEDIATE");
+                sql.execute("DELETE FROM captures");
+                Runtime.getRuntime().halt(73);
+            }
         }
     }
 

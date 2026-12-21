@@ -58,29 +58,29 @@ public final class SessionDialogs {
     public static Path choose(boolean save, String title, Pointer owner, Path directory) throws IOException {
         Options options = new Options();
         options.owner = owner;
-        if (directory != null) {
-            Memory folder = new Memory((directory.toString().length() + 1L) * 2);
-            folder.setWideString(0, directory.toString());
-            options.directory = folder;
-        }
-        options.size = options.size();
-        options.title = new WString(title);
         options.capacity = 32768;
-        Memory buffer = new Memory(options.capacity * 2L);
-        buffer.clear();
-        options.file = buffer;
+        String directoryName = directory == null ? null : directory.toString();
         byte[] filters = "XML sessions (*.xml)\0*.xml\0All files (*.*)\0*.*\0\0".getBytes(StandardCharsets.UTF_16LE);
-        Memory filter = new Memory(filters.length);
-        filter.write(0, filters, 0, filters.length);
-        options.filter = filter;
-        options.filterIndex = 1;
-        options.defaultExtension = new WString("xml");
-        // EXPLORER, NOCHANGEDIR, HIDEREADONLY, PATHMUSTEXIST, SHAREAWARE, NOTESTFILECREATE.
-        options.flags = 0x80000 | 8 | 4 | 0x800 | 0x4000 | 0x10000 | 0x02000000; // DONTADDTORECENT
-        if (!save) {
-            options.flags |= 0x1000; // FILEMUSTEXIST
-        }
-        try {
+        try (Memory folder = directoryName == null ? null : new Memory((directoryName.length() + 1L) * 2);
+                Memory buffer = new Memory(options.capacity * 2L);
+                Memory filter = new Memory(filters.length)) {
+            if (folder != null) {
+                folder.setWideString(0, directoryName);
+                options.directory = folder;
+            }
+            options.size = options.size();
+            options.title = new WString(title);
+            buffer.clear();
+            options.file = buffer;
+            filter.write(0, filters, 0, filters.length);
+            options.filter = filter;
+            options.filterIndex = 1;
+            options.defaultExtension = new WString("xml");
+            // EXPLORER, NOCHANGEDIR, HIDEREADONLY, PATHMUSTEXIST, SHAREAWARE, NOTESTFILECREATE.
+            options.flags = 0x80000 | 8 | 4 | 0x800 | 0x4000 | 0x10000 | 0x02000000; // DONTADDTORECENT
+            if (!save) {
+                options.flags |= 0x1000; // FILEMUSTEXIST
+            }
             Ole ole = Native.load("ole32", Ole.class);
             Common dialogs = Native.load("comdlg32", Common.class);
             int result = ole.OleInitialize(null);

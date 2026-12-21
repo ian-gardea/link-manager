@@ -11,7 +11,6 @@ import javax.swing.JPopupMenu;
 import javax.swing.JTabbedPane;
 import javax.swing.KeyStroke;
 import linkmanager.model.Tab;
-import linkmanager.application.session.SessionLifecycle;
 import linkmanager.application.session.SessionLifecycle.Action;
 import linkmanager.application.session.SessionEditor;
 import linkmanager.application.session.SessionEditCommands;
