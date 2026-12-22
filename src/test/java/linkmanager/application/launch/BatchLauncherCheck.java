@@ -106,7 +106,9 @@ public final class BatchLauncherCheck implements TargetLauncher {
     }
 
     public static void main(String[] args) throws Exception {
-        new BatchLauncherCheck().exercise();
+        try (BatchLauncherCheck check = new BatchLauncherCheck()) {
+            check.exercise();
+        }
         System.out.println("Batch launcher passed");
     }
 }

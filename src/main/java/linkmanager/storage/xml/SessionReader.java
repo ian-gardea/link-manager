@@ -64,7 +64,7 @@ public final class SessionReader {
         for (Element tab : children(root, "tab")) {
             unique(tab, ids);
             requireChildren(tab, "section");
-            if (!tab.getAttribute("sort").matches("CUSTOM|NAME|TYPE|")
+            if (!tab.getAttribute("sort").matches("CUSTOM|NAME|TYPE|TARGET|")
                     || !tab.getAttribute("automaticName").matches("true|false|")) {
                 throw new IOException("Unknown tab sort or automatic name setting.");
             }

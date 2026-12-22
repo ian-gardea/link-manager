@@ -6,6 +6,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import linkmanager.application.session.SessionManager;
+import linkmanager.application.port.WindowLayout;
+import linkmanager.storage.settings.StartupSettings;
 import linkmanager.platform.windows.SessionDialogs;
 import linkmanager.ui.swing.MainWindow;
 import linkmanager.ui.swing.SessionPrompts;
@@ -22,8 +24,10 @@ public class LinkManagerApp {
                     new SessionPrompts(null, null, SessionDialogs.bind(null)));
             if (manager != null) {
                 try {
+                    WindowLayout layout = readLayout(program);
                     SessionPrompts.onSwing(() -> {
-                        new MainWindow(manager, SessionDialogs::bind, new linkmanager.platform.windows.WindowsTargetLauncher()).setVisible(true);
+                        new MainWindow(manager, SessionDialogs::bind, new linkmanager.platform.windows.WindowsTargetLauncher(),
+                                layout, (before, after) -> StartupSettings.saveLayout(program, before, after)).setVisible(true);
                         return null;
                     });
                 } catch (RuntimeException failure) {
@@ -33,6 +37,15 @@ public class LinkManagerApp {
             }
         } catch (IOException | URISyntaxException | RuntimeException failure) {
             SessionPrompts.startupError(failure.getMessage());
+        }
+    }
+
+    private static WindowLayout readLayout(Path program) {
+        try {
+            return StartupSettings.layout(program);
+        } catch (IOException failure) {
+            System.err.println("Could not read layout preferences: " + failure.getMessage());
+            return WindowLayout.DEFAULT;
         }
     }
 

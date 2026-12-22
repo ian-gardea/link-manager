@@ -1,10 +1,13 @@
 package linkmanager.ui.swing;
 
+import java.awt.event.MouseEvent;
 import java.io.ByteArrayInputStream;
 import java.nio.file.*;
 import java.util.*;
 import javax.swing.*;
 import linkmanager.SessionServices;
+import linkmanager.application.port.WindowLayout;
+import linkmanager.storage.settings.StartupSettings;
 import linkmanager.application.session.*;
 import linkmanager.model.*;
 import linkmanager.storage.ledger.RecoveryLedger;
@@ -40,11 +43,89 @@ public final class EditingCheck {
         return null;
     }
 
+    private static void targetDrafts(MainWindow frame, Link original) {
+        String initialType = original == null ? "PATH" : original.target.kind.name();
+        String path = "C:\\Program Files\\Example\\Example.txt";
+        String initialValue = original == null ? path : original.target.value;
+        boolean[] checked = {false};
+        SwingUtilities.invokeLater(() -> {
+            for (java.awt.Window dialog : frame.getOwnedWindows()) {
+                if (!(dialog instanceof JDialog) || !dialog.isShowing()) continue;
+                try {
+                    JComboBox<?> type = child(dialog, JComboBox.class);
+                    JTextArea value = child(dialog, JTextArea.class);
+                    assert initialType.equals(type.getSelectedItem());
+                    assert value.getText().equals(initialValue);
+                    type.setSelectedItem("PATH");
+                    assert value.getText().equals("PATH".equals(initialType) ? initialValue : path);
+                    type.setSelectedItem("WEB");
+                    assert value.getText().equals("WEB".equals(initialType) ? initialValue : "https://www.google.com");
+                    type.setSelectedItem("APP");
+                    assert value.getText().equals("C:\\Program Files\\Example\\Example.exe");
+                    value.setText("custom.exe");
+                    type.setSelectedItem("CMD");
+                    assert value.getText().equals("ping www.google.com");
+                    value.setText("");
+                    type.setSelectedItem("APP");
+                    assert value.getText().equals("custom.exe");
+                    type.setSelectedItem("CMD");
+                    assert value.getText().isEmpty();
+                    type.setSelectedItem(initialType);
+                    assert value.getText().equals(initialValue);
+                    checked[0] = true;
+                } finally {
+                    dialog.dispose();
+                }
+            }
+        });
+        Link result = new LinkDialog().show(frame, original);
+        assert checked[0] && result == null;
+    }
+
     /** Exercise the actual Swing listeners without sending global keyboard or mouse input. */
     private static void interaction(MainWindow frame, SessionEditor editor) {
+        targetDrafts(frame, null);
+        targetDrafts(frame, new Link("4", "File", "PATH", "C:\\custom.txt", Collections.emptyList(), null));
+        targetDrafts(frame, new Link("5", "Example", "WEB", "https://example.org/link-5", Collections.emptyList(), null));
         JTabbedPane tabs = (JTabbedPane) ((JSplitPane) frame.getContentPane()).getTopComponent();
         JList<?> list = (JList<?>) ((JScrollPane) tabs.getSelectedComponent()).getViewport().getView();
         list.setSelectedIndices(new int[]{1,2});
+        JScrollPane pane = (JScrollPane) tabs.getSelectedComponent();
+        LinkHeader header = (LinkHeader) pane.getColumnHeader().getView();
+        JMenu view = frame.getJMenuBar().getMenu(2);
+        assert view.getText().equals("View") && header.getColumnModel().getColumnCount() == 3;
+        assert header.getWidth() == pane.getViewport().getWidth() && header.getWidth() > 0;
+        int width = header.name.getWidth();
+        header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_PRESSED, 800, 0,
+                width - 1, 5, 1, false, MouseEvent.BUTTON1));
+        header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_DRAGGED, 810, MouseEvent.BUTTON1_DOWN_MASK,
+                width + 14, 5, 0, false, MouseEvent.NOBUTTON));
+        header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_RELEASED, 820, 0,
+                width + 14, 5, 1, false, MouseEvent.BUTTON1));
+        assert header.name.getWidth() == width + 15;
+        assert header.getColumnModel().getTotalColumnWidth() == header.getWidth();
+        view.getItem(0).doClick(0);
+        assert header.getColumnModel().getColumn(1) == header.target;
+        view.getItem(1).doClick(0);
+        assert header.getColumnModel().getColumnCount() == 1 && header.name.getWidth() == header.getWidth();
+        view.getItem(0).doClick(0);
+        assert header.getColumnModel().getColumn(1) == header.type;
+        view.getItem(1).doClick(0);
+        assert header.name.getWidth() == width + 15 && !editor.hasPendingChanges();
+        int fullWidth = header.getWidth();
+        header.setSize(330, header.getHeight());
+        assert header.target.getWidth() == 100;
+        SessionRow first = frame.listAt(0).getModel().getElementAt(1);
+        MouseEvent hover = new MouseEvent(list, MouseEvent.MOUSE_MOVED, 850, 0,
+                header.getHeaderRect(2).x + 5, list.getCellBounds(1, 1).y + 2, 0, false);
+        assert first.link.target.value.equals(list.getToolTipText(hover));
+        header.setSize(fullWidth, header.getHeight());
+        assert list.getToolTipText(hover) == null;
+        header.dispatchEvent(new MouseEvent(header, MouseEvent.MOUSE_CLICKED, 900, 0,
+                header.getHeaderRect(2).x + 10, 5, 1, false, MouseEvent.BUTTON1));
+        assert editor.tabs().get(0).sort.equals("TARGET");
+        editor.undo();
+        assert !editor.hasPendingChanges() && list.getSelectedIndices().length == 2;
         java.awt.Rectangle cell = list.getCellBounds(1,1);
         java.awt.event.MouseEvent popup = new java.awt.event.MouseEvent(list,
                 java.awt.event.MouseEvent.MOUSE_RELEASED, 1000, 0, 4, cell.y + 2, 1, true,
@@ -54,7 +135,7 @@ public final class EditingCheck {
         }
         MenuElement[] path = MenuSelectionManager.defaultManager().getSelectedPath();
         JPopupMenu context = (JPopupMenu) path[0];
-        assert find(context, "Run Selected Links").isEnabled();
+        assert find(context, "Run Links").isEnabled();
         assert find(context,"Edit Link Target") == null;
         assert find(context,"Move to Tab") != null;
         assert list.getSelectedIndices().length == 2;
@@ -65,9 +146,16 @@ public final class EditingCheck {
                 if (owned instanceof JDialog && owned.isShowing()) owned.dispose();
             }
         });
-        find(context,"Delete Selected Links").doClick(0);
+        find(context,"Delete Links").doClick(0);
         assert editor.revision() == original && list.getSelectedIndices().length == 2;
         list.setSelectedIndex(1);
+        for (java.awt.event.MouseListener listener : list.getMouseListeners()) {
+            if (listener instanceof PopupListener) listener.mouseReleased(popup);
+        }
+        JPopupMenu single = (JPopupMenu) MenuSelectionManager.defaultManager().getSelectedPath()[0];
+        assert find(single, "Run Link").isEnabled();
+        assert find(single, "Delete Link").getActionCommand().equals("Delete Selected Links");
+        single.setVisible(false);
         for (java.awt.event.MouseListener listener : list.getMouseListeners()) {
             if (!(listener instanceof InlineRenameEditor)) continue;
             for (int pass = 0; pass < 2; pass++) {
@@ -109,6 +197,16 @@ public final class EditingCheck {
         System.out.println("Swing commands passed");
     }
 
+    private static void ctrlClickRow(JList<?> list, int index) {
+        int y = list.getCellBounds(index, index).y + 2;
+        for (int id : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED}) {
+            int modifiers = MouseEvent.CTRL_DOWN_MASK;
+            if (id == MouseEvent.MOUSE_PRESSED) modifiers |= MouseEvent.BUTTON1_DOWN_MASK;
+            list.dispatchEvent(new MouseEvent(list, id, System.currentTimeMillis(), modifiers,
+                    4, y, 1, false, MouseEvent.BUTTON1));
+        }
+    }
+
     private static long elapsed(long start) {
         return (System.nanoTime() - start) / 1000000;
     }
@@ -118,17 +216,54 @@ public final class EditingCheck {
         JTabbedPane tabs = (JTabbedPane) ((JSplitPane) frame.getContentPane()).getTopComponent();
         JList<SessionRow> active = frame.listAt(0);
         active.setSelectedIndex(0);
-        JMenuItem run = find(frame.getJMenuBar().getMenu(1).getPopupMenu(), "Run Selected Links");
-        assert !run.isEnabled();
+        JPopupMenu edit = frame.getJMenuBar().getMenu(1).getPopupMenu();
+        assert find(edit, "Run Links") == null && find(edit, "Delete Links") == null;
         JPanel bottom = (JPanel) ((JSplitPane) frame.getContentPane()).getBottomComponent();
         java.awt.BorderLayout layout = (java.awt.BorderLayout) bottom.getLayout();
         JPanel actions = (JPanel) layout.getLayoutComponent(java.awt.BorderLayout.NORTH);
-        assert layout.getLayoutComponent(java.awt.BorderLayout.CENTER) instanceof NotificationPane;
+        NotificationPane notifications = (NotificationPane) layout.getLayoutComponent(java.awt.BorderLayout.CENTER);
+        bottom.doLayout();
+        java.awt.Rectangle initialBounds = notifications.getBounds();
         JButton button = (JButton) actions.getComponent(0);
-        assert button.getText().equals("Run") && !button.isEnabled();
-        assert ((JButton) actions.getComponent(1)).getText().equals("Delete");
+        JButton delete = (JButton) actions.getComponent(2);
+        JButton sectionButton = (JButton) actions.getComponent(3);
+        JButton merge = (JButton) actions.getComponent(4);
+        assert sectionButton.isVisible() && sectionButton.getText().equals("Delete Section");
+        assert merge.isVisible() && merge.getText().equals("Delete Section and Merge");
+        assert button.getText().equals("Run Links") && !button.isEnabled();
+        assert delete.getText().equals("Delete Links") && !delete.isEnabled();
+        assert !button.isVisible() && !delete.isVisible();
+        active.setSelectedIndex(1);
+        assert !sectionButton.isVisible() && !merge.isVisible();
+        assert button.getText().equals("Run Link") && button.isEnabled();
+        assert delete.getText().equals("Delete Link") && delete.isEnabled();
+        assert find(edit, "Run Link").isEnabled();
+        assert find(edit, "Delete Link").getActionCommand().equals("Delete Selected Links");
+        assert button.isVisible() && delete.isVisible();
+        bottom.doLayout();
+        actions.doLayout();
+        java.awt.Rectangle runBounds = button.getBounds();
+        java.awt.Rectangle deleteBounds = delete.getBounds();
+        assert runBounds.x == actions.getInsets().left + 8;
+        assert runBounds.width == deleteBounds.width;
+        assert deleteBounds.x - (runBounds.x + runBounds.width) == 16;
+        assert deleteBounds.width == new JButton("Delete Links").getPreferredSize().width;
+        assert notifications.getBounds().equals(initialBounds);
+        active.clearSelection();
+        bottom.doLayout();
+        assert notifications.getBounds().equals(initialBounds);
+        assert !button.isEnabled() && !delete.isEnabled();
+        assert !button.isVisible() && !delete.isVisible();
         active.setSelectedIndices(new int[]{1, 52});
-        assert button.isEnabled();
+        assert button.getText().equals("Run Links") && button.isEnabled();
+        assert delete.getText().equals("Delete Links") && delete.isEnabled();
+        assert find(edit, "Run Links").isEnabled() && find(edit, "Delete Links").isEnabled();
+        assert button.isVisible() && delete.isVisible();
+        bottom.doLayout();
+        actions.doLayout();
+        assert button.getBounds().equals(runBounds);
+        assert delete.getBounds().equals(deleteBounds);
+        assert notifications.getBounds().equals(initialBounds);
         Object key = active.getInputMap().get(KeyStroke.getKeyStroke("R"));
         assert "Run Selected Links".equals(key);
         SessionEditor.Revision before = e.revision();
@@ -149,9 +284,50 @@ public final class EditingCheck {
         list.setSelectedIndex(1);
         javax.swing.Action select = list.getActionMap().get(list.getInputMap().get(KeyStroke.getKeyStroke("ctrl A")));
         select.actionPerformed(null);
-        assert list.getSelectedIndices().length == 50;
+        assert list.getSelectedIndices().length == 51 && list.isSelectedIndex(0);
         select.actionPerformed(null);
-        assert list.getSelectedIndices().length == 5;
+        assert list.getSelectedIndices().length == list.getModel().getSize();
+        assert button.isVisible() && delete.isVisible();
+        assert sectionButton.isVisible() && sectionButton.getText().equals("Delete Sections");
+        assert merge.isVisible() && merge.getText().equals("Delete Sections and Merge");
+        list.setSelectedIndex(51);
+        java.awt.Rectangle header = list.getCellBounds(51, 51);
+        list.dispatchEvent(new java.awt.event.MouseEvent(list, java.awt.event.MouseEvent.MOUSE_CLICKED,
+                System.currentTimeMillis(), 0, 4, header.y + 2, 1, false, java.awt.event.MouseEvent.BUTTON1));
+        assert list.getMinSelectionIndex() == 51 && list.getMaxSelectionIndex() == 101;
+        assert list.getSelectedIndices().length == 51 && button.isVisible();
+        assert find(edit, "Delete Links").isEnabled();
+        SessionMenuBuilder menus = new SessionMenuBuilder(frame, tabs);
+        for (int hit : new int[]{51, 52}) {
+            java.awt.event.MouseEvent click = new java.awt.event.MouseEvent(list,
+                    java.awt.event.MouseEvent.MOUSE_RELEASED, 1000, 0, 4, list.getCellBounds(hit, hit).y + 2,
+                    1, true, java.awt.event.MouseEvent.BUTTON3);
+            JPopupMenu popup = menus.createListMenu(click, frame.listAt(1), e.tabs().get(1), true);
+            assert (find(popup, "Rename Section") != null) == (hit == 51);
+            assert (find(popup, "Delete Links") != null) == (hit == 52);
+            assert list.getSelectedIndices().length == 51;
+        }
+        select.actionPerformed(null);
+        assert list.getMinSelectionIndex() == 51 && list.getMaxSelectionIndex() == 101;
+        assert list.getSelectedIndices().length == 51;
+        select.actionPerformed(null);
+        assert list.getSelectedIndices().length == list.getModel().getSize();
+        assert list.getLeadSelectionIndex() == 51;
+        ctrlClickRow(list, 51);
+        assert list.getSelectedIndices().length == list.getModel().getSize() - 51;
+        for (int i = 0; i < list.getModel().getSize(); i++) {
+            assert list.isSelectedIndex(i) == (i < 51 || i > 101);
+        }
+        list.setSelectedIndices(new int[]{1, 52});
+        ctrlClickRow(list, 51);
+        assert list.isSelectedIndex(1) && list.getSelectedIndices().length == 52;
+        ctrlClickRow(list, 102);
+        assert list.getSelectedIndices().length == 103;
+        ctrlClickRow(list, 51);
+        assert list.isSelectedIndex(1) && list.getSelectedIndices().length == 52;
+        for (int i = 102; i <= 152; i++) assert list.isSelectedIndex(i);
+        ctrlClickRow(list, 102);
+        assert list.getSelectedIndices().length == 1 && list.isSelectedIndex(1);
         list.setSelectedIndex(1);
         list.addSelectionInterval(0,0);
         assert list.getSelectedIndices().length == 1;
@@ -230,6 +406,74 @@ public final class EditingCheck {
         return (times[1] - times[0]) / 1000000;
     }
 
+    private static void layoutRestart(Path root, SessionManager manager) throws Exception {
+        Path ini = root.resolve("link-manager.ini");
+        Files.write(ini, Arrays.asList("[session]", "startup=" + manager.path(), "; keep this",
+                "[columns]", "other=keep", "namewidth=invalid", "typewidth=-4", "showtype=bad"));
+        WindowLayout defaults = StartupSettings.layout(root);
+        assert defaults.nameWidth == 240 && defaults.typeWidth == 90 && defaults.showType && defaults.showTarget;
+        java.util.concurrent.CountDownLatch written = new java.util.concurrent.CountDownLatch(1);
+        java.awt.Rectangle desktop = new java.awt.Rectangle(0, 0, 1024, 768);
+        WindowLayout disconnected = defaults.withWindow(-1800, 50, 720, 480, 220, false);
+        assert WindowPlacement.fit(disconnected, desktop, desktop).equals(new java.awt.Rectangle(152, 144, 720, 480));
+        java.awt.Rectangle left = new java.awt.Rectangle(-1920, 0, 1920, 1080);
+        assert WindowPlacement.fit(disconnected, desktop, left).x == -1800;
+        java.awt.Rectangle bounds = new java.awt.Rectangle();
+        SwingUtilities.invokeAndWait(() -> {
+            MainWindow window = new MainWindow(manager, linkmanager.platform.windows.SessionDialogs::bind,
+                    target -> Optional.empty(), defaults, (before, after) -> {
+                        StartupSettings.saveLayout(root, before, after);
+                        if (!after.showType && !after.showTarget && after.divider == 220) written.countDown();
+                    });
+            try {
+                window.setSize(720, 480);
+                window.setLocationRelativeTo(null);
+                window.setVisible(true);
+                window.validate();
+                bounds.setBounds(window.getBounds());
+                ((JSplitPane) window.getContentPane()).setDividerLocation(220);
+                JTabbedPane tabs = (JTabbedPane) ((JSplitPane) window.getContentPane()).getTopComponent();
+                LinkHeader header = (LinkHeader) ((JScrollPane) tabs.getComponentAt(0)).getColumnHeader().getView();
+                header.name.setWidth(285);
+                header.type.setWidth(115);
+                JMenu view = window.getJMenuBar().getMenu(2);
+                view.getItem(0).doClick(0);
+                view.getItem(1).doClick(0);
+                assert !manager.editor().hasPendingChanges();
+            } finally {
+                window.dispose();
+            }
+        });
+        assert written.await(5, java.util.concurrent.TimeUnit.SECONDS);
+        assert StartupSettings.read(root).equals(manager.path());
+        StartupSettings.remember(root, manager.path());
+        assert Files.readAllLines(ini).containsAll(Arrays.asList("; keep this", "other=keep"));
+        WindowLayout restored = StartupSettings.layout(root);
+        assert restored.divider == 220;
+        assert new java.awt.Rectangle(restored.x, restored.y, restored.width, restored.height).equals(bounds);
+        assert restored.nameWidth == 285 && restored.typeWidth == 115;
+        SwingUtilities.invokeAndWait(() -> {
+            MainWindow window = new MainWindow(manager, linkmanager.platform.windows.SessionDialogs::bind,
+                    target -> Optional.empty(), restored, (before, after) -> {});
+            try {
+                window.setVisible(true);
+                assert window.getBounds().equals(bounds) : window.getBounds();
+                JSplitPane split = (JSplitPane) window.getContentPane();
+                assert split.getDividerLocation() == 220 : split.getDividerLocation() + " range " + split.getMinimumDividerLocation() + " to " + split.getMaximumDividerLocation();
+                JMenu view = window.getJMenuBar().getMenu(2);
+                assert !view.getItem(0).isSelected() && !view.getItem(1).isSelected();
+                JTabbedPane tabs = (JTabbedPane) ((JSplitPane) window.getContentPane()).getTopComponent();
+                LinkHeader header = (LinkHeader) ((JScrollPane) tabs.getComponentAt(0)).getColumnHeader().getView();
+                assert header.getColumnModel().getColumnCount() == 1;
+                view.getItem(1).doClick(0);
+                view.getItem(0).doClick(0);
+                assert header.name.getWidth() == 285 && header.type.getWidth() == 115;
+            } finally {
+                window.dispose();
+            }
+        });
+    }
+
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("editing trials ");
         folderDrop(root);
@@ -237,6 +481,7 @@ public final class EditingCheck {
         Path session = Files.write(root.resolve("test.xml"), SessionWriter.encode(fixture(20,50)));
         try (SessionManager manager = SessionServices.manager(root)) {
             manager.open(session);
+            layoutRestart(root, manager);
             SessionEditor editor = manager.editor();
             MainWindow[] frame = new MainWindow[1];
             try {

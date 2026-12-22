@@ -34,6 +34,8 @@ final class InlineRenameEditor extends MouseAdapter {
             int i = list.locationToIndex(e.getPoint());
             if (i < 0 || !list.isSelectedIndex(i)) return;
             bounds = list.getCellBounds(i,i);
+            JScrollPane pane = (JScrollPane) tabs.getComponentAt(index);
+            bounds.width = ((LinkHeader) pane.getColumnHeader().getView()).name.getWidth();
             row = (SessionRow) list.getModel().getElementAt(i);
             if (row.link == null || !bounds.contains(e.getPoint())
                     || e.getX() > list.getFontMetrics(list.getFont()).stringWidth(row.link.name) + 8) return;

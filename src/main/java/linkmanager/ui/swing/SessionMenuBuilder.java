@@ -63,22 +63,24 @@ final class SessionMenuBuilder {
         JMenuBar bar = new JMenuBar();
         bar.add(file);
         bar.add(edit);
+        bar.add(window.viewMenu());
         bar.add(help);
         return bar;
     }
 
     /** Rebuilds Edit using the active tab and its selection, regardless of pane focus. */
-    void populateEditMenu(JMenu edit, Tab tab, JList<SessionRow> links, boolean hasOtherTab) {
+    void populateEditMenu(JMenu edit, Tab tab, JList<SessionRow> links, boolean hasOtherTab, long linkCount) {
         edit.removeAll();
         SessionEditor editor = window.currentEditor();
         edit.add(historyItem("Undo", editor.undoDescription(), "ctrl Z", () -> window.undo(false)));
         edit.add(historyItem("Redo", editor.redoDescription(), "ctrl Y", window::redo));
         edit.add(action("Undo All", "ctrl R", () -> window.undo(true))).setEnabled(editor.canUndo());
         edit.addSeparator();
-        edit.add(runItem(links));
+        if (linkCount > 0) edit.add(runItem(links, linkCount));
         if (tabs.isFocusOwner()) {
             tabItems(edit.getPopupMenu(), tab);
             addCreationItems(edit.getPopupMenu(), tab, null, Collections.emptyList(), links);
+            if (linkCount > 0) addLinkDelete(edit, tab, links);
             return;
         }
 
@@ -89,6 +91,14 @@ final class SessionMenuBuilder {
         SessionRow row = index >= 0 ? links.getModel().getElementAt(index) : null;
         List<SessionRow> selection = applicableSelection(links, index);
         addListMenuItems(edit.getPopupMenu(), tab, row, selection, hasOtherTab, links);
+        if (linkCount > 0 && row != null && row.link == null) addLinkDelete(edit, tab, links);
+    }
+
+    private void addLinkDelete(JMenu edit, Tab tab, JList<SessionRow> links) {
+        List<SessionRow> selected = links.getSelectedValuesList();
+        selected.removeIf(row -> row.link == null);
+        edit.addSeparator();
+        edit.add(deleteItem(links, tab, selected.get(0), selected));
     }
 
     JPopupMenu createTabMenu(Tab tab) {
@@ -105,7 +115,7 @@ final class SessionMenuBuilder {
         menu.add(menuItem("Delete Tab", null, tab, null, Collections.emptyList()));
         JMenu sort = new JMenu("Sort");
         javax.swing.ButtonGroup modes = new javax.swing.ButtonGroup();
-        for (String label : new String[]{"Custom", "Name", "Type"}) {
+        for (String label : new String[]{"Custom", "Name", "Type", "Target"}) {
             String mode = label.toUpperCase(java.util.Locale.ROOT);
             javax.swing.JRadioButtonMenuItem option = new javax.swing.JRadioButtonMenuItem(label, mode.equals(tab.sort.isEmpty() ? "CUSTOM" : tab.sort));
             modes.add(option);
@@ -158,7 +168,7 @@ final class SessionMenuBuilder {
             if (row.link == null) {
                 menu.add(menuItem("Rename Section", null, tab, row, Collections.singletonList(row)));
             } else {
-                if (focusList == null) menu.add(runItem(null));
+                if (focusList == null) menu.add(runItem(null, selection.size()));
                 if (selection.size() == 1) {
                     menu.add(menuItem("Rename Link", null, tab, row, selection));
                     menu.add(menuItem("Edit Link Target", null, tab, row, selection));
@@ -178,8 +188,7 @@ final class SessionMenuBuilder {
             menu.addSeparator();
         }
         if (hasSelection && row.link != null) {
-            menu.add(menuItem(new ListShortcutMenuItem("Delete Selected Links", focusList),
-                    "DELETE", tab, row, selection));
+            menu.add(deleteItem(focusList, tab, row, selection));
         } else if (hasSelection && focusList == null) {
             menu.add(menuItem("Delete Section and Merge", null, tab, row, selection));
             menu.add(menuItem("Delete Section and Links", null, tab, row, selection));
@@ -213,16 +222,25 @@ final class SessionMenuBuilder {
             if ("Select All".equals(item.getText())) window.selectAll(row);
             else {
                 window.resetSelectionCycle();
-                new SessionEditingController(tabs, origin, tab, row, selection).run(item.getText());
+                new SessionEditingController(tabs, origin, tab, row, selection).run(event.getActionCommand());
             }
         });
         return item;
     }
 
-    private JMenuItem runItem(JList<SessionRow> list) {
-        JMenuItem item = new ListShortcutMenuItem("Run Selected Links", list);
+    static String linkLabel(String verb, long count) {
+        return verb + (count == 1 ? " Link" : " Links");
+    }
+
+    private JMenuItem deleteItem(JList<SessionRow> list, Tab tab, SessionRow row, List<SessionRow> selection) {
+        JMenuItem delete = new ListShortcutMenuItem(linkLabel("Delete", selection.size()), list);
+        delete.setActionCommand("Delete Selected Links");
+        return menuItem(delete, "DELETE", tab, row, selection);
+    }
+
+    private JMenuItem runItem(JList<SessionRow> list, long count) {
+        JMenuItem item = new ListShortcutMenuItem(linkLabel("Run", count), list);
         item.setAccelerator(KeyStroke.getKeyStroke("R"));
-        item.setEnabled(list == null || list.getSelectedValuesList().stream().anyMatch(row -> row.link != null));
         item.addActionListener(e -> window.runSelected());
         return item;
     }
@@ -237,12 +255,23 @@ final class SessionMenuBuilder {
         JList<SessionRow> list = window.listAt(index);
         int lead = list.getLeadSelectionIndex();
         if (!list.isSelectedIndex(lead)) lead = list.getSelectedIndex();
+        boolean sectionDelete = "Delete Section and Links".equals(label) || "Delete Section and Merge".equals(label);
+        if ("Delete Selected Links".equals(label) || sectionDelete) {
+            lead = -1;
+            for (int selected : list.getSelectedIndices()) {
+                if ((list.getModel().getElementAt(selected).link == null) == sectionDelete) {
+                    lead = selected;
+                    break;
+                }
+            }
+            if (lead < 0) return;
+        }
         SessionRow row = lead < 0 ? null : list.getModel().getElementAt(lead);
         JPopupMenu menu = new JPopupMenu();
         addListMenuItems(menu, window.currentEditor().tabs().get(index), row, applicableSelection(list, lead),
                 tabs.getTabCount() > 1, null);
         for (java.awt.Component c : menu.getComponents()) {
-            if (c instanceof JMenuItem && label.equals(((JMenuItem) c).getText())) {
+            if (c instanceof JMenuItem && label.equals(((JMenuItem) c).getActionCommand())) {
                 ((JMenuItem) c).doClick(0);
                 return;
             }

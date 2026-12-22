@@ -34,6 +34,8 @@ public final class ModelCheck {
         List<Link> ordered = LinkProjection.visibleLinks(tab, section);
         for (int i = 0; i < 4; i++) assert ordered.get(i) == links.get(3 - i);
         assert section.links.equals(links);
+        assert LinkProjection.visibleLinks(tab.withSort("TARGET"), section)
+                .equals(Arrays.asList(links.get(1), links.get(0), links.get(2), links.get(3)));
         List<Tab> source = new ArrayList<>(Collections.singletonList(tab));
         SessionSnapshot snapshot = new SessionSnapshot(source);
         source.clear();

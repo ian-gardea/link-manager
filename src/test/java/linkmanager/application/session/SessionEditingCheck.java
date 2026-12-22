@@ -69,6 +69,7 @@ public final class SessionEditingCheck {
             });
         }
         check(e, () -> e.commands(0).sort("NAME"));
+        check(e, () -> e.commands(0).sort("TARGET"));
         check(e, () -> e.commands(0).sort("TYPE"));
         check(e, () -> e.commands(0).renameLink(first, one,"Duplicate"));
         check(e, () -> e.commands(0).deleteLinks(first.links));

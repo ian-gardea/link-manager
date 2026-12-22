@@ -99,15 +99,17 @@ These are historical results for the initial editing implementation. Later check
 | Tabs | Add Tab, Rename Tab, Delete Tab, Delete All Sections and Links, automatic names, Default replacement, confirmation for populated tabs and clearing | Creation and undo through Swing, model clear/delete/rename. Manually check all tab popup confirmation paths. |
 | Sections | Add Section after manual anchor, Rename Section, Delete Section and Merge, Delete Section and Links | Model splits, adjacent and nonadjacent deletion, leading repair and undo. Exercise both popup choices manually. |
 | Links | Add Link, Rename Link, Edit Link Target, PATH/WEB/APP/CMD, browsing, ordered literal arguments | Target model edits, Unicode, XML, invalid addresses, empty and quoted arguments. Manually check picker navigation and all target-type transitions. |
-| Selection | Ctrl/Shift selection, same-kind filtering, right-click targeting, Ctrl+A selects section links then headers, Delete button and Delete Selected Links | Scripted mixed and staged selections, popup visibility and canceled deletion. Check physical modifier gestures, menu focus and text entry. |
+| Selection | Ctrl/Shift selection, same-kind filtering, right-click targeting, section clicks select the header and its links, Ctrl+A selects the section then the entire tab including headers, Delete button and Delete Selected Links | Scripted mixed and staged selections, popup visibility and canceled deletion. Check physical modifier gestures, menu focus and text entry. |
 | Movement | Move to Tab with optional section, same-tab link drops, header boundary relocation | Model cross-tab moves, Swing drop helper, atomic undo. Check pointer hit testing at edges and empty destinations under each sort. |
-| Sorting | Per-tab Custom, Name and Type, stable ties, PATH then WEB then APP then CMD, checked menu item | Projection, tie order, persisted mode, selection restoration and sorted manual reorder. |
+| Window layout | Move and resize the frame, drag the notification divider and reopen. Repeat maximized and with a disconnected monitor. | Check restored bounds, accessible title bar, divider position and unchanged session history. |
+| Columns | Toggle Type and Target individually and together across tabs. Resize the dividers and hover over a clipped target. Hide both columns, exit immediately, reopen, then show both and verify restored widths and preserved INI settings. | Verify fixed headers, full-width section names, retained selection, and no pending edits from visibility changes. |
+| Sorting | Per-tab Custom, Name, Type and Target, stable ties, PATH then WEB then APP then CMD, checked menu item | Projection, tie order, persisted mode, selection restoration and sorted manual reorder. |
 | Folder drops | One folder, immediate files only, deterministic names, asynchronous enumeration, revision and destination guards, optional tab naming | Empty, nested, Unicode, shortcut, missing directory and 302-file fixtures. Check Explorer drops and slow-share cancellation across Open and New. |
 | Inline rename | Tab and link name overlays, Enter commits, Escape cancels | Scripted link actions. Check physical click timing and tab geometry at multiple DPI settings. |
 | History | Undo and confirmed Undo All, compound commands publish once, Save preserves history | Exact snapshot comparisons, no-op and stale rejection, multiple saves, undo across save, switch behavior. |
 | Persistence | Existing confirmed transaction, ownership, rollback, capture and startup recovery | XML round trips per model command, real Save and reopen, recovery image equality, lifecycle and fault-injection suites. Full interruption matrix per gesture remains untested. |
 
-The Edit menu and relevant popups share commands. The section popup owns section deletion. Ctrl+Z undoes one edit, Ctrl+R prompts for Undo All, Ctrl+A stages selection, Ctrl+G or S adds a section, Ctrl+L adds a link and Delete confirms link deletion. File retains Ctrl+N, Ctrl+O, Ctrl+S and Alt+F4. This evidence excludes execution and Help.
+The Edit menu and relevant popups share commands. The section popup and section buttons share both deletion commands. Ctrl+Z undoes one edit, Ctrl+R prompts for Undo All, Ctrl+A stages selection, Ctrl+G or S adds a section, Ctrl+L adds a link and Delete confirms link deletion. File retains Ctrl+N, Ctrl+O, Ctrl+S and Alt+F4. This evidence excludes execution and Help.
 
 ### Original verification environment
 
@@ -612,7 +614,7 @@ $main = Start-LaunchLab
 2. Select a header, then an individual link. Check Edit and the buttons after each change. Right-click a header.
 3. Select Snow report and Folder shortcut together. Right-click a selected row, dismiss, then right-click Windows folder.
 
-**Expected** — Run sits beside Delete. Run and Edit > Run Selected Links are disabled without a link and enabled with one. A header offers no Run. The selected pair survives the first right-click. The second selects only Windows folder.
+**Expected** — The adjacent buttons read **Run Link** and **Delete Link** for one link, **Run Links** and **Delete Links** for multiple links. Link buttons hide without selected links. Selected headers show Delete Section and Delete Section and Merge. Multiple headers use Sections. Mixed selections show both pairs. A header offers no Run. The selected pair survives the first right-click. The second selects only Windows folder and restores the singular labels.
 
 ### LP02 Four entry points and keyboard focus
 

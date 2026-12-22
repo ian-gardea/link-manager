@@ -8,6 +8,11 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.List;
+import java.util.Map;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import linkmanager.application.port.WindowLayout;
+import linkmanager.storage.ledger.RecoveryLedger;
 import java.nio.file.StandardCopyOption;
 import java.nio.channels.FileChannel;
 import java.nio.file.StandardOpenOption;
@@ -82,39 +87,122 @@ public final class StartupSettings {
 
     /** Publish only after successful opening. Preserve other keys and full-line comments. */
     public static void remember(Path program, Path selected) throws IOException {
-        Path ini = program.resolve("link-manager.ini");
-        List<String> lines;
+        Map<String, String> patch = new LinkedHashMap<>();
+        patch.put("startup", selected.equals(program.resolve("session.xml")) ? "default" : selected.toString());
+        update(program, "session", patch, java.util.Collections.emptyMap());
+    }
+
+    private static List<String> readLines(Path ini) throws IOException {
         try {
-            lines = Files.readAllLines(ini, StandardCharsets.UTF_8);
+            return Files.readAllLines(ini, StandardCharsets.UTF_8);
         } catch (NoSuchFileException missing) {
-            lines = new java.util.ArrayList<>();
+            return new java.util.ArrayList<>();
         }
+    }
+
+    public static WindowLayout layout(Path program) throws IOException {
+        Map<String, String> values = new LinkedHashMap<>();
+        Map<String, String> window = new LinkedHashMap<>();
+        Map<String, String> active = null;
+        for (String raw : readLines(program.resolve("link-manager.ini"))) {
+            String line = raw.trim();
+            int separator = line.indexOf('=');
+            if (line.startsWith("[") && line.endsWith("]")) {
+                String group = line.substring(1, line.length() - 1).trim();
+                active = "window".equalsIgnoreCase(group) ? window : "columns".equalsIgnoreCase(group) ? values : null;
+            } else if (active != null && separator > 0) {
+                active.put(line.substring(0, separator).trim().toLowerCase(Locale.ROOT),
+                        line.substring(separator + 1).trim());
+            }
+        }
+        return new WindowLayout(!"false".equalsIgnoreCase(values.get("showtype")),
+                !"false".equalsIgnoreCase(values.get("showtarget")),
+                width(values.get("namewidth"), 130, WindowLayout.DEFAULT.nameWidth),
+                width(values.get("typewidth"), 65, WindowLayout.DEFAULT.typeWidth),
+                coordinate(window.get("x")), coordinate(window.get("y")),
+                width(window.get("width"), 1, 0), width(window.get("height"), 1, 0),
+                width(window.get("divider"), 0, -1), Boolean.parseBoolean(window.get("maximized")));
+    }
+
+    private static int coordinate(String value) {
+        try {
+            return Integer.parseInt(value);
+        } catch (NumberFormatException missing) {
+            return Integer.MIN_VALUE;
+        }
+    }
+
+    private static int width(String value, int minimum, int fallback) {
+        try {
+            int pixels = Integer.parseInt(value);
+            return pixels >= minimum && pixels <= 65535 ? pixels : fallback;
+        } catch (NumberFormatException invalid) {
+            return fallback;
+        }
+    }
+
+    public static void saveLayout(Path program, WindowLayout before, WindowLayout after) throws IOException {
+        Map<String, String> patch = new LinkedHashMap<>();
+        if (before.showType != after.showType) patch.put("showtype", Boolean.toString(after.showType));
+        if (before.showTarget != after.showTarget) patch.put("showtarget", Boolean.toString(after.showTarget));
+        if (before.nameWidth != after.nameWidth) patch.put("namewidth", Integer.toString(after.nameWidth));
+        if (before.typeWidth != after.typeWidth) patch.put("typewidth", Integer.toString(after.typeWidth));
+        Map<String, String> window = new LinkedHashMap<>();
+        if (before.x != after.x || before.y != after.y || before.width != after.width || before.height != after.height) {
+            window.put("x", Integer.toString(after.x));
+            window.put("y", Integer.toString(after.y));
+            window.put("width", Integer.toString(after.width));
+            window.put("height", Integer.toString(after.height));
+        }
+        if (before.divider != after.divider) window.put("divider", Integer.toString(after.divider));
+        if (before.maximized != after.maximized) window.put("maximized", Boolean.toString(after.maximized));
+        if (!patch.isEmpty() || !window.isEmpty()) {
+            new RecoveryLedger(program).updateSettings(dir -> update(dir, "columns", patch, window));
+        }
+    }
+
+    private static void update(Path program, String group, Map<String, String> patch,
+            Map<String, String> window) throws IOException {
+        Path ini = program.resolve("link-manager.ini");
+        List<String> lines = readLines(ini);
+        if (!patch.isEmpty()) merge(ini, lines, group, patch);
+        if (!window.isEmpty()) merge(ini, lines, "window", window);
+        publish(program, ini, lines);
+    }
+
+    private static void merge(Path ini, List<String> lines, String group, Map<String, String> patch) throws IOException {
         int section = -1;
-        int key = -1;
+        Map<String, Integer> keys = new LinkedHashMap<>();
         boolean active = false;
         for (int i = 0; i < lines.size(); i++) {
             String line = lines.get(i).trim();
             if (line.startsWith("[") && line.endsWith("]")) {
-                active = line.matches("(?i)\\[\\s*session\\s*\\]");
+                active = group.equalsIgnoreCase(line.substring(1, line.length() - 1).trim());
                 if (active) {
                     section = i;
                 }
-            } else if (active && line.matches("(?i)startup\\s*=.*")) {
-                if (key >= 0) {
-                    throw new IOException("Repair duplicate startup settings in " + ini);
+            } else if (active && line.indexOf('=') > 0) {
+                String key = line.substring(0, line.indexOf('=')).trim().toLowerCase(Locale.ROOT);
+                if (patch.containsKey(key) && keys.put(key, i) != null) {
+                    throw new IOException("Repair duplicate " + key + " settings in " + ini);
                 }
-                key = i;
             }
         }
-        String value = "startup=" + (selected.equals(program.resolve("session.xml")) ? "default" : selected);
-        if (key >= 0) {
-            lines.set(key, value);
-        } else if (section >= 0) {
-            lines.add(section + 1, value);
-        } else {
-            lines.add("[session]");
-            lines.add(value);
+        if (section < 0) {
+            section = lines.size();
+            lines.add("[" + group + "]");
         }
+        List<String> additions = new java.util.ArrayList<>();
+        for (Map.Entry<String, String> entry : patch.entrySet()) {
+            Integer existing = keys.get(entry.getKey());
+            String value = entry.getKey() + "=" + entry.getValue();
+            if (existing == null) additions.add(value);
+            else lines.set(existing, value);
+        }
+        lines.addAll(section + 1, additions);
+    }
+
+    private static void publish(Path program, Path ini, List<String> lines) throws IOException {
         Path stage = Files.createTempFile(program, "settings-", ".tmp");
         try {
             Files.write(stage, lines, StandardCharsets.UTF_8);

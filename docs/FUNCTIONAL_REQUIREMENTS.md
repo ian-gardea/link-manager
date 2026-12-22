@@ -59,7 +59,7 @@
 ### Adding, renaming, and moving items
 
 - Make **Add Link**, **Add Tab**, **Rename Link**, **Rename Section**, **Rename Tab**, **Edit Link Target**, and **Move to Tab** available through the main **Edit** menu and relevant right-click menus when they apply.
-- In each tab, show only the link name in each link row. If link rows use checkboxes for selection, users must be able to toggle them. Right-click a link and choose **Edit Link Target** to open a dialog prefilled with its current target. Users can apply the edit or cancel and keep the current target.
+- Show **Name**, **Type**, and **Target** under fixed headers with draggable dividers. Section headings span the list. The last visible column fills the remaining space. Hover over a clipped target to see its full value. **View** toggles Type and Target independently across tabs. Both default to visible. Automatically save visibility and preferred Name and Type widths in link-manager.ini and restore them on startup. Hiding a column or shrinking the window preserves preferred widths. If link rows use checkboxes for selection, users must be able to toggle them. Right-click a link and choose **Edit Link Target** to open a dialog prefilled with its current target. Users can apply the edit or cancel and keep the current target.
 - In both menus, show **Edit Link Target** only for a single link and **Move to Tab** only for a link selection with an available destination tab. Hide both actions for section selections and when no link is selected.
 - On a link, offer **Add Link**, **Rename Link**, and the applicable target editing and move actions. On a section header, offer **Add Link** to insert a link at the start of the clicked section in manual order. Display the new link according to the active sort. On empty space in the link list, offer **Add Link** for the current tab. On a tab, offer **Add Tab** and **Rename Tab**. Right-click menus use the clicked item and applicable selection.
 - **Add Link** and **Add Section** insert immediately after the focused entry in the current tab, or append to the tab when no entry has focus. A new link stays in the resulting section and is displayed according to the active sort. **Add Tab** inserts immediately after the focused tab, or appends when no tab has focus.
@@ -76,8 +76,8 @@
 
 ### Sorting and section boundaries
 
-- Provide **Name**, **Type**, and **Custom** sort options. Adding links, including by drag-and-drop, preserves the active sort. Switching to **Name** or **Type** preserves the manual order for later use.
-- Apply **Name** and **Type** sorting independently within each section of the link list. Section headers stay in place, and each link stays in its section.
+- Provide **Name**, **Type**, **Target**, and **Custom** sort options. Click a header to sort or click the active header again to restore Custom. Target compares the displayed target value case-insensitively. Adding links, including by drag-and-drop, preserves the active sort. Switching to **Name**, **Type**, or **Target** preserves the manual order for later use.
+- Apply **Name**, **Type**, and **Target** sorting independently within each section of the link list. Section headers stay in place, and each link stays in its section.
 - **Sort by Type** orders links by target type, then by link name within each type.
 - Allow users to drag a section header to move the section boundary. Apply the active sort within the resulting sections.
 
@@ -85,7 +85,7 @@
 
 - Confirm before deleting a tab that contains links. Canceling keeps the tab and its contents. Deleting the last tab restores the default session layout with one empty tab using the default name. Treat deletion and creation of the replacement tab as a single undoable action.
 - In the tab's right-click menu, offer **Delete All Sections and Links**. After confirmation, clear the clicked tab's contents and keep the tab. Canceling preserves the contents. Treat clearing the tab as one undoable action.
-- Allow selection of one or more links or one or more section headers. Changing the selection to the other kind clears the previous selection.
+- Clicking a section header selects the header and all its links. Ctrl+clicking a header selects the entire section or deselects it if fully selected, preserving all selections outside it. For grouped selections, right-click commands use only rows of the clicked kind.
 - If **Delete Section and Merge** would leave retained links without a section, place those links in a default section.
 - In the section context menu, offer **Delete Section and Merge** and **Delete Section and Links**. Apply the chosen action to all selected sections after confirmation. Each section contains the links after its header up to the next header or the end of the tab. **Delete Section and Merge** removes the headers, keeps the links, and reapplies the active sort. **Delete Section and Links** removes the headers and the links that belonged to those sections before deletion. Canceling leaves the selection intact. Each confirmed operation counts as one undoable action.
 
@@ -98,7 +98,7 @@
 - Capture a temporary session snapshot when a session is opened or created. **Undo All** restores the session to that snapshot after confirmation, including when changes have been saved since opening. Clear both Undo and Redo histories after restoring the snapshot. The restored state requires a confirmed save to write it to the session file.
 ## Menu actions and shortcuts
 
-Place **File**, **Edit**, and **Help** in the menu bar at the top of the main window. The **Edit** menu is accessible from either pane. Show only actions that apply to the current tab, selection, and available destinations.
+Place **File**, **Edit**, **View**, and **Help** in the menu bar at the top of the main window. The **Edit** menu is accessible from either pane. Show only actions that apply to the current tab, selection, and available destinations.
 
 Display each shortcut next to its menu action. Link-list shortcuts apply when the link list has focus so they do not intercept text entry.
 
@@ -111,15 +111,16 @@ Display each shortcut next to its menu action. Link-list shortcuts apply when th
 | Redo | Edit | `Ctrl+Y` | Reapply the most recently undone edit. |
 | Undo All | Edit | `Ctrl+R` | Restore the opening snapshot as described under **Undo**. |
 | Exit | File | `Alt+F4` | Close the application after resolving any pending edits. |
-| Select All | Edit and link-list context menu | `Ctrl+A` | With a link selected, select all links in its section. A second consecutive invocation replaces the link selection with all section headers in the current tab. With a section header selected, select all section headers in the current tab. |
+| Select All | Edit and link-list context menu | `Ctrl+A` | Starting from a link or section header, select the header and all links in that section. A second consecutive invocation selects every row in the current tab, including all section headers. |
 | Add Section | Edit and link-list context menu | `S` | Add a section to the current tab. |
 | Run Selected Links | Edit and link-list context menu | `R` | Follow the **Batch launch** rules for selected links. |
 | Delete Selected Links | Edit and link-list context menu | `Delete` | Confirm before removing one or more selected links. Canceling preserves the links. |
 
-- Provide **Run** and **Delete** buttons for selected links in the current tab. **Run** launches the selection, and **Delete** opens the link deletion confirmation prompt. Use the section context menu for section deletion.
+- Show **Run** and **Delete** for selected links. Show **Delete Section** (including its links) and **Delete Section and Merge** (keeping its links) for selected headers. Use **Sections** for multiple headers. Mixed selections show both pairs. Each pair acts on its own row type and deletion requires confirmation.
 
 ## Settings, notifications, and logging
 
+- Restore the main window size, desktop position, maximized state and divider between links and notifications on startup. Keep the window accessible if a display is removed. Minimized windows reopen in their prior usable state. Save these changes independently of session edits.
 - Use the version-independent filename `link-manager.ini` for program settings. Legacy INI migration is outside the scope.
 - Bundle an INI file with default settings. Let users edit those settings through the application UI and save their changes to the INI file.
 - In the notification pane, show current operations and brief results regardless of the configured log level. Examples include “Running Link 1” and “Session file saved successfully.” Keep this history in memory for the current run.

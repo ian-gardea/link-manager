@@ -1,6 +1,9 @@
 package linkmanager.ui.swing;
 
+import linkmanager.application.port.WindowLayout;
+
 import java.awt.Dimension;
+import java.awt.event.MouseEvent;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
 import java.nio.file.Path;
@@ -37,19 +40,37 @@ public final class MainWindow extends JFrame {
     private final JMenu edit = new JMenu("Edit");
     private final JTabbedPane tabs = new JTabbedPane();
     private final List<JList<SessionRow>> linkLists = new ArrayList<>();
+    private final List<LinkHeader> headers = new ArrayList<>();
+    private final javax.swing.JCheckBoxMenuItem showType = new javax.swing.JCheckBoxMenuItem("Type", true);
+    private final javax.swing.JCheckBoxMenuItem showTarget = new javax.swing.JCheckBoxMenuItem("Target", true);
     private final SessionMenuBuilder menus = new SessionMenuBuilder(this, tabs);
     private List<Tab> displayed;
-    private final javax.swing.JButton run = new javax.swing.JButton("Run");
+    private final javax.swing.JButton run = new javax.swing.JButton("Run Links");
     private final linkmanager.application.launch.BatchLauncher launcher;
-    private final javax.swing.JButton delete = new javax.swing.JButton("Delete");
+    private final javax.swing.JButton delete = new javax.swing.JButton("Delete Links");
+    private final javax.swing.JButton deleteSections = new javax.swing.JButton("Delete Sections");
+    private final javax.swing.JButton mergeSections = new javax.swing.JButton("Delete Sections and Merge");
     private boolean refreshing;
     private boolean consecutive;
     private boolean busy;
     private boolean switching;
     private final SessionManager manager;
+    private final WindowLayout.Writer layoutWriter;
+    private final java.util.concurrent.ScheduledExecutorService settingsWorker =
+            java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+    private java.util.concurrent.ScheduledFuture<?> pendingLayout;
+    private WindowLayout layout;
+    private WindowLayout savedLayout;
+    private final JSplitPane panes = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
+    private java.awt.Rectangle normalBounds;
+
+    public MainWindow(SessionManager manager, java.util.function.Function<java.awt.Window, FileDialogs> fileDialogs,
+            linkmanager.application.port.TargetLauncher platform) {
+        this(manager, fileDialogs, platform, WindowLayout.DEFAULT, (previous, next) -> {});
+    }
 
     /**
-     * Builds and centers the initial window with the loaded session tabs.
+     * Builds the initial window and restores its saved layout.
      * Call on the Swing event dispatch thread. The caller controls when the window is shown.
      *
      * @param fileDialogs binds a picker to this window on the EDT
@@ -57,8 +78,16 @@ public final class MainWindow extends JFrame {
      * @param platform worker-side launcher owned by this window
      */
     public MainWindow(SessionManager manager, java.util.function.Function<java.awt.Window, FileDialogs> fileDialogs,
-            linkmanager.application.port.TargetLauncher platform) {
+            linkmanager.application.port.TargetLauncher platform, WindowLayout initial, WindowLayout.Writer writer) {
         super("Link Manager");
+        layoutWriter = writer;
+        layout = savedLayout = initial;
+        showType.setSelected(initial.showType);
+        showTarget.setSelected(initial.showTarget);
+        // Measure "Delete Links" before selection changes the labels.
+        Dimension buttonSize = delete.getPreferredSize();
+        run.setPreferredSize(buttonSize);
+        delete.setPreferredSize(buttonSize);
         this.manager = manager;
         this.fileDialogs = fileDialogs;
         Path session = manager.path();
@@ -116,17 +145,100 @@ public final class MainWindow extends JFrame {
         delete.addActionListener(e -> menus.invokeList("Delete Selected Links"));
         javax.swing.JPanel bottom = new javax.swing.JPanel(new java.awt.BorderLayout());
         bottom.add(notifications);
-        javax.swing.JPanel actions = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.TRAILING, 8, 5));
+        javax.swing.JPanel actions = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.LEFT, 8, 5));
         run.addActionListener(e -> runSelected());
         actions.add(run);
+        // Add one extra horizontal gap between Run and Delete.
+        actions.add(javax.swing.Box.createHorizontalStrut(0));
         actions.add(delete);
+        deleteSections.setToolTipText("Delete selected sections and all their links");
+        mergeSections.setToolTipText("Remove selected section headers and keep their links");
+        deleteSections.addActionListener(e -> menus.invokeList("Delete Section and Links"));
+        mergeSections.addActionListener(e -> menus.invokeList("Delete Section and Merge"));
+        actions.add(deleteSections);
+        actions.add(mergeSections);
+        // Keep the row at button height even when both actions are hidden.
+        actions.add(javax.swing.Box.createVerticalStrut(
+                Math.max(run.getPreferredSize().height, delete.getPreferredSize().height)));
         bottom.add(actions, java.awt.BorderLayout.NORTH);
-        JSplitPane panes = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, bottom);
+        // The tabbed pane's computed minimum can grow to the entire split pane with many tabs.
+        tabs.setMinimumSize(new Dimension(0, 100));
+        panes.setTopComponent(tabs);
+        panes.setBottomComponent(bottom);
         panes.setResizeWeight(1.0);
         panes.setPreferredSize(new Dimension(800, 520));
         setContentPane(panes);
         pack();
-        setLocationRelativeTo(null);
+        normalBounds = WindowPlacement.restore(initial, getBounds());
+        setBounds(normalBounds);
+        validate();
+        if (initial.maximized) {
+            // Wait for the native window to acquire its maximized dimensions before clamping the split.
+            addWindowListener(new WindowAdapter() {
+                @Override public void windowOpened(WindowEvent event) {
+                    javax.swing.SwingUtilities.invokeLater(() -> restoreDivider(initial.divider));
+                }
+            });
+            setExtendedState(MAXIMIZED_BOTH);
+        } else {
+            restoreDivider(initial.divider);
+        }
+        addComponentListener(new java.awt.event.ComponentAdapter() {
+            @Override public void componentMoved(java.awt.event.ComponentEvent e) { rememberWindow(); }
+            @Override public void componentResized(java.awt.event.ComponentEvent e) { rememberWindow(); }
+        });
+        addWindowStateListener(e -> rememberWindow());
+        panes.addPropertyChangeListener(JSplitPane.DIVIDER_LOCATION_PROPERTY, e -> rememberWindow());
+    }
+
+    private void restoreDivider(int divider) {
+        if (divider < 0 || !isDisplayable()) return;
+        panes.setDividerLocation(Math.max(panes.getMinimumDividerLocation(),
+                Math.min(divider, panes.getMaximumDividerLocation())));
+        panes.doLayout();
+    }
+
+    private void rememberWindow() {
+        if (settingsWorker.isShutdown() || (getExtendedState() & ICONIFIED) != 0) return;
+        boolean maximized = (getExtendedState() & MAXIMIZED_BOTH) == MAXIMIZED_BOTH;
+        if (!maximized) normalBounds = getBounds();
+        saveLayout(layout.withWindow(normalBounds.x, normalBounds.y, normalBounds.width, normalBounds.height,
+                panes.getDividerLocation(), maximized));
+    }
+
+    private void resized(LinkHeader source) {
+        WindowLayout next = layout.withColumns(layout.showType, layout.showTarget,
+                source.name.getPreferredWidth(), source.type.getPreferredWidth());
+        headers.forEach(header -> header.applyWidths(next));
+        saveLayout(next);
+    }
+
+    /** Collapse a drag into one write. Shutdown lets the final queued edit finish. */
+    private void saveLayout(WindowLayout next) {
+        layout = next;
+        if (pendingLayout != null) pendingLayout.cancel(false);
+        pendingLayout = settingsWorker.schedule(() -> {
+            try {
+                layoutWriter.save(savedLayout, next);
+                savedLayout = next;
+            } catch (java.io.IOException failure) {
+                javax.swing.SwingUtilities.invokeLater(() ->
+                        notifyUser("Could not save layout preferences: " + failure.getMessage()));
+            }
+        }, 250, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    JMenu viewMenu() {
+        JMenu view = new JMenu("View");
+        for (javax.swing.JCheckBoxMenuItem item : new javax.swing.JCheckBoxMenuItem[]{showType, showTarget}) {
+            view.add(item);
+            item.addActionListener(e -> {
+                saveLayout(layout.withColumns(showType.isSelected(), showTarget.isSelected(),
+                        layout.nameWidth, layout.typeWidth));
+                headers.forEach(h -> h.showColumns(layout.showType, layout.showTarget));
+            });
+        }
+        return view;
     }
 
     /** Rebuilds controls when a command changes the number of tabs. */
@@ -137,10 +249,49 @@ public final class MainWindow extends JFrame {
         tabs.removeAll();
         linkLists.clear();
         displayed = editor.tabs();
-        SessionRowRenderer renderer = new SessionRowRenderer();
+        headers.clear();
         for (Tab tab : editor.tabs()) {
             int index = linkLists.size();
-            JList<SessionRow> links = new JList<>(SessionRow.rows(tab));
+            JList<SessionRow> links = new JList<SessionRow>(SessionRow.rows(tab)) {
+                private static final long serialVersionUID = 1L;
+                private boolean togglingRow;
+
+                @Override public javax.swing.JToolTip createToolTip() {
+                    javax.swing.JToolTip tip = super.createToolTip();
+                    tip.putClientProperty("html.disable", Boolean.TRUE);
+                    return tip;
+                }
+
+                @Override public String getToolTipText(MouseEvent event) {
+                    return ((SessionRowRenderer) getCellRenderer()).tooltip(this, event);
+                }
+
+                @Override protected void processMouseEvent(MouseEvent event) {
+                    // Handle the press before Swing toggles the header alone and filters out links.
+                    if (javax.swing.SwingUtilities.isLeftMouseButton(event)) {
+                        if (event.getID() == MouseEvent.MOUSE_PRESSED) {
+                            togglingRow = toggleRow(event);
+                            if (togglingRow) return;
+                        } else if (event.getID() == MouseEvent.MOUSE_RELEASED && togglingRow) {
+                            togglingRow = false;
+                            return;
+                        }
+                    }
+                    super.processMouseEvent(event);
+                }
+
+                private boolean toggleRow(MouseEvent event) {
+                    if (!isEnabled() || index != tabs.getSelectedIndex() || !event.isControlDown()
+                            || event.isShiftDown() || event.isAltDown() || event.isMetaDown()) return false;
+                    int hit = locationToIndex(event.getPoint());
+                    if (hit < 0 || !getCellBounds(hit, hit).contains(event.getPoint())) return false;
+                    SessionRow row = getModel().getElementAt(hit);
+                    if (row.link != null) return false;
+                    requestFocusInWindow();
+                    selectRange(row, false, true);
+                    return true;
+                }
+            };
             links.setTransferHandler(new SessionTransferHandler(links, editor, index,
                     this::notifyUser));
             links.addMouseListener(new InlineRenameEditor(tabs, () -> editor));
@@ -156,6 +307,16 @@ public final class MainWindow extends JFrame {
             bind(links, "DELETE", "Delete Selected Links");
             links.setDropMode(DropMode.INSERT);
             links.setDragEnabled(true);
+            links.addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override public void mouseClicked(java.awt.event.MouseEvent event) {
+                    if (!links.isEnabled() || !javax.swing.SwingUtilities.isLeftMouseButton(event)
+                            || event.getModifiersEx() != 0 || index != tabs.getSelectedIndex()) return;
+                    int hit = links.locationToIndex(event.getPoint());
+                    if (hit < 0 || !links.getCellBounds(hit, hit).contains(event.getPoint())) return;
+                    SessionRow row = links.getModel().getElementAt(hit);
+                    if (row.link == null) selectRange(row, false, false);
+                }
+            });
             links.addListSelectionListener(event -> {
                 if (!refreshing && !event.getValueIsAdjusting()) {
                     consecutive = false;
@@ -178,7 +339,18 @@ public final class MainWindow extends JFrame {
             });
             linkLists.add(links);
             JScrollPane linkPane = new JScrollPane(links);
-            links.setCellRenderer(renderer);
+            LinkHeader header = new LinkHeader(links, mode -> {
+                if (switching || tabs.getSelectedComponent() != linkPane) return;
+                resetSelectionCycle();
+                editor.commands(index).sort(mode.equals(editor.tabs().get(index).sort) ? "CUSTOM" : mode);
+            }, this::resized);
+            headers.add(header);
+            header.applyWidths(layout);
+            header.showColumns(layout.showType, layout.showTarget);
+            header.showSort(tab.sort);
+            linkPane.setColumnHeaderView(header);
+            links.setCellRenderer(new SessionRowRenderer(header));
+            javax.swing.ToolTipManager.sharedInstance().registerComponent(links);
             links.getAccessibleContext().setAccessibleName("Links");
             links.addMouseListener(new PopupListener(event -> {
                 if (tabs.getSelectedComponent() == linkPane) {
@@ -205,6 +377,8 @@ public final class MainWindow extends JFrame {
     }
 
     @Override public void dispose() {
+        if (isDisplayable()) rememberWindow();
+        settingsWorker.shutdown();
         launcher.close();
         super.dispose();
     }
@@ -214,9 +388,23 @@ public final class MainWindow extends JFrame {
         int index = tabs.getSelectedIndex();
         if (index >= 0 && index < editor.tabs().size()) {
             JList<SessionRow> current = linkLists.get(index);
-            run.setEnabled(current.getSelectedValuesList().stream().anyMatch(row -> row.link != null));
-            delete.setEnabled(!current.isSelectionEmpty() && current.getSelectedValue().link != null);
-            menus.populateEditMenu(edit, editor.tabs().get(index), linkLists.get(index), tabs.getTabCount() > 1);
+            java.util.List<SessionRow> selectedRows = current.getSelectedValuesList();
+            long linkCount = selectedRows.stream().filter(row -> row.link != null).count();
+            long sectionCount = selectedRows.size() - linkCount;
+            String sectionLabel = sectionCount == 1 ? "Delete Section" : "Delete Sections";
+            deleteSections.setText(sectionLabel);
+            mergeSections.setText(sectionLabel + " and Merge");
+            deleteSections.setVisible(sectionCount > 0);
+            mergeSections.setVisible(sectionCount > 0);
+            deleteSections.setEnabled(sectionCount > 0);
+            mergeSections.setEnabled(sectionCount > 0);
+            run.setText(SessionMenuBuilder.linkLabel("Run", linkCount));
+            delete.setText(SessionMenuBuilder.linkLabel("Delete", linkCount));
+            run.setEnabled(linkCount > 0);
+            delete.setEnabled(linkCount > 0);
+            run.setVisible(linkCount > 0);
+            delete.setVisible(linkCount > 0);
+            menus.populateEditMenu(edit, editor.tabs().get(index), current, tabs.getTabCount() > 1, linkCount);
         }
     }
 
@@ -231,6 +419,7 @@ public final class MainWindow extends JFrame {
                 Tab tab = editor.tabs().get(i);
                 if (displayed.get(i) != tab) {
                     tabs.setTitleAt(i, tab.name);
+                    headers.get(i).showSort(tab.sort);
                     JList<SessionRow> list = linkLists.get(i);
                     java.util.Set<String> ids = new java.util.HashSet<>();
                     java.util.Set<Object> anonymous = Collections.newSetFromMap(new java.util.IdentityHashMap<>());
@@ -314,6 +503,8 @@ public final class MainWindow extends JFrame {
             edit.setEnabled(false);
             run.setEnabled(false);
             delete.setEnabled(false);
+            deleteSections.setEnabled(false);
+            mergeSections.setEnabled(false);
             setEnabled(false);
             linkLists.forEach(list -> list.setEnabled(false));
         }
@@ -381,21 +572,41 @@ public final class MainWindow extends JFrame {
         });
     }
 
-    /** Dispatch through the same menu actions, overriding Swing's mixed Ctrl+A selection. */
-
+    /** Only consecutive Select All commands expand the selection to the whole tab. */
     void selectAll(SessionRow row) {
+        selectRange(row, consecutive, false);
+        consecutive = true;
+    }
+
+    private void selectRange(SessionRow row, boolean wholeTab, boolean toggle) {
         JList<SessionRow> list = linkLists.get(tabs.getSelectedIndex());
-        boolean headers = consecutive || row.link == null;
-        list.setValueIsAdjusting(true);
-        list.clearSelection();
-        for (int i = 0; i < list.getModel().getSize(); i++) {
-            SessionRow candidate = list.getModel().getElementAt(i);
-            if (headers ? candidate.link == null : candidate.link != null && candidate.section == row.section) {
-                list.addSelectionInterval(i,i);
-            }
+        javax.swing.ListModel<SessionRow> rows = list.getModel();
+        int lead = 0;
+        while (lead < rows.getSize() && rows.getElementAt(lead) != row) lead++;
+        if (lead == rows.getSize()) return;
+        int first = 0, last = rows.getSize() - 1;
+        if (!wholeTab) {
+            first = last = lead;
+            while (first > 0 && rows.getElementAt(first - 1).section == row.section) first--;
+            while (last + 1 < rows.getSize() && rows.getElementAt(last + 1).section == row.section) last++;
         }
-        list.setValueIsAdjusting(false);
-        consecutive = !headers;
+        // Explicit groups include headers. Keep ordinary Ctrl/Shift selection filtering intact.
+        consecutive = false;
+        refreshing = true;
+        try {
+            if (toggle) {
+                int i = first;
+                while (i <= last && list.isSelectedIndex(i)) i++;
+                if (i > last) list.removeSelectionInterval(first, last);
+                else list.addSelectionInterval(first, last);
+            } else {
+                list.setSelectionInterval(first, last);
+            }
+            ((javax.swing.DefaultListSelectionModel) list.getSelectionModel()).moveLeadSelectionIndex(lead);
+        } finally {
+            refreshing = false;
+        }
+        refreshEditMenu();
     }
 
     SessionEditor currentEditor() { return editor; }

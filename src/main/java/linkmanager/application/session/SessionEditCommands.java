@@ -74,7 +74,7 @@ public final class SessionEditCommands {
 
     /** Change projection without touching stored order. */
     public boolean sort(String mode) {
-        if (!mode.matches("CUSTOM|NAME|TYPE")) return false;
+        if (!mode.matches("CUSTOM|NAME|TYPE|TARGET")) return false;
         return apply("Tab " + tab.name + " sorted by " + mode.toLowerCase(Locale.ROOT) + " order",
                 tabs -> tabs.set(index, tab.withSort(mode)));
     }

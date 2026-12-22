@@ -45,6 +45,21 @@ final class LinkDialog {
                 app.arguments.forEach(arguments::addElement);
             }
         }
+        // Keep edits, including deliberately cleared fields, when switching back to a type.
+        Map<String, String> drafts = new HashMap<>();
+        drafts.put("PATH", "C:\\Program Files\\Example\\Example.txt");
+        drafts.put("WEB", "https://www.google.com");
+        drafts.put("APP", "C:\\Program Files\\Example\\Example.exe");
+        drafts.put("CMD", "ping www.google.com");
+        if (old == null) target.setText(drafts.get(type.getSelectedItem()));
+        type.addItemListener(event -> {
+            String kind = (String) event.getItem();
+            if (event.getStateChange() == java.awt.event.ItemEvent.DESELECTED) {
+                drafts.put(kind, target.getText());
+            } else {
+                target.setText(drafts.getOrDefault(kind, ""));
+            }
+        });
         name.setEditable(old == null);
         JPanel form = new JPanel();
         form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));

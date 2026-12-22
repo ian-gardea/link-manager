@@ -99,6 +99,14 @@ public final class RecoveryLedger {
         void write(Path path) throws IOException;
     }
 
+    /** Serialize preference edits with startup-path publication without consuming pending patches. */
+    public void updateSettings(SettingsWriter writer) throws IOException {
+        ledger.execute(db -> {
+            writer.write(program);
+            return null;
+        });
+    }
+
     /** A durable switch remains effective even if publishing the INI was interrupted. */
     public Path pendingPath() throws IOException {
         return ledger.exists() ? ledger.execute(this::pendingPath) : null;
