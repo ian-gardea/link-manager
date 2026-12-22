@@ -54,6 +54,7 @@ public final class EditingCheck {
         }
         MenuElement[] path = MenuSelectionManager.defaultManager().getSelectedPath();
         JPopupMenu context = (JPopupMenu) path[0];
+        assert find(context, "Run Selected Links").isEnabled();
         assert find(context,"Edit Link Target") == null;
         assert find(context,"Move to Tab") != null;
         assert list.getSelectedIndices().length == 2;
@@ -115,7 +116,32 @@ public final class EditingCheck {
     /** Include synchronous Swing refresh and painting, excluding human confirmation time. */
     private static void trial(MainWindow frame, SessionEditor e) {
         JTabbedPane tabs = (JTabbedPane) ((JSplitPane) frame.getContentPane()).getTopComponent();
+        JList<SessionRow> active = frame.listAt(0);
+        active.setSelectedIndex(0);
+        JMenuItem run = find(frame.getJMenuBar().getMenu(1).getPopupMenu(), "Run Selected Links");
+        assert !run.isEnabled();
+        JPanel bottom = (JPanel) ((JSplitPane) frame.getContentPane()).getBottomComponent();
+        java.awt.BorderLayout layout = (java.awt.BorderLayout) bottom.getLayout();
+        JPanel actions = (JPanel) layout.getLayoutComponent(java.awt.BorderLayout.NORTH);
+        assert layout.getLayoutComponent(java.awt.BorderLayout.CENTER) instanceof NotificationPane;
+        JButton button = (JButton) actions.getComponent(0);
+        assert button.getText().equals("Run") && !button.isEnabled();
+        assert ((JButton) actions.getComponent(1)).getText().equals("Delete");
+        active.setSelectedIndices(new int[]{1, 52});
+        assert button.isEnabled();
+        Object key = active.getInputMap().get(KeyStroke.getKeyStroke("R"));
+        assert "Run Selected Links".equals(key);
+        SessionEditor.Revision before = e.revision();
+        String redo = e.redoDescription();
         long start = System.nanoTime();
+        active.getActionMap().get(key).actionPerformed(null);
+        JTextArea messages = child(frame, JTextArea.class);
+        assert messages.getText().endsWith("Running 2 selected links.");
+        messages.paintImmediately(messages.getVisibleRect());
+        System.out.print("progress " + elapsed(start) + " ");
+        assert before == e.revision() && java.util.Objects.equals(redo, e.redoDescription());
+        assert active.getSelectedIndices().length == 2;
+        start = System.nanoTime();
         tabs.setSelectedIndex(1);
         tabs.paintImmediately(tabs.getBounds());
         long change = elapsed(start);
@@ -215,7 +241,14 @@ public final class EditingCheck {
             MainWindow[] frame = new MainWindow[1];
             try {
                 SwingUtilities.invokeAndWait(() -> {
-                    frame[0] = new MainWindow(manager, linkmanager.platform.windows.SessionDialogs::bind);
+                    frame[0] = new MainWindow(manager, linkmanager.platform.windows.SessionDialogs::bind, target -> {
+                        try {
+                            new java.util.concurrent.CountDownLatch(1).await();
+                        } catch (InterruptedException stop) {
+                            Thread.currentThread().interrupt();
+                        }
+                        return java.util.Optional.empty();
+                    });
                     frame[0].setVisible(true);
                 });
                 SwingUtilities.invokeAndWait(() -> {

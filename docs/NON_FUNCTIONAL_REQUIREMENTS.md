@@ -27,3 +27,7 @@ The workload is the size and shape of the session used for testing. The draft us
 A timing threshold is the maximum elapsed time for an action to pass on a specified workstation. The release criteria allow 5 seconds to start and reach a usable session, half a second to switch tabs or sort, 2 seconds to complete a confirmed save, and 1 second to show that a batch has started. For tab switching and sorting, measure from the input to the point when the updated list is visible and usable. Batch feedback measures the app's response. External applications and network targets can finish on their own timelines.
 
 Before release testing, select a representative personal Windows workstation and record its OS, CPU, RAM, storage, and power profile.
+
+## Measuring launch responsiveness
+
+For NFR-05 record pane insertion and synchronous painting separately from target completion. Keep a dispatch pending across navigation, sorting, saving and recovery trials. For NFR-06 distinguish accepted submissions from later errors and check both in notification history. Include unknown handoffs and early console closure. All original thresholds and logging-level checks apply.

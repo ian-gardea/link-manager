@@ -8,6 +8,8 @@ import linkmanager.model.target.LinkTarget;
 public final class Link {
     /** The link's saved identifier. */
     public final String id;
+    /** Stable across edits, including anonymous entries. Excluded from XML and equality. */
+    public final String entryKey;
     /** The link's display name. */
     public final String name;
     public final LinkTarget target;
@@ -20,6 +22,16 @@ public final class Link {
 
     /** Bind an immutable target to the persisted identity and display name. */
     public Link(String id, String name, LinkTarget target) {
+        this(id, name, target, id == null || id.isEmpty() ? "anonymous:" + java.util.UUID.randomUUID() : "id:" + id);
+    }
+
+    /** Preserve identity when changing an immutable entry. */
+    public Link revised(String name, LinkTarget target) {
+        return new Link(id, name, target, entryKey);
+    }
+
+    private Link(String id, String name, LinkTarget target, String entryKey) {
+        this.entryKey = entryKey;
         this.id = id;
         this.name = name;
         this.target = Objects.requireNonNull(target);

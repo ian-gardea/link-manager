@@ -5,8 +5,12 @@ import java.util.Optional;
 import java.util.concurrent.CompletionStage;
 import linkmanager.model.target.LinkTarget;
 
-/** Future worker-side dispatch. Throw on failure, return empty when accepted without a waitable activity. */
+/** Worker-side dispatch. Throw on failure, return empty when accepted without a waitable activity. */
 @FunctionalInterface
-public interface TargetLauncher {
+public interface TargetLauncher extends AutoCloseable {
+    /** Open one submission channel per batch. Use display-safe IOException messages. */
+    default ConsoleBatch console() throws IOException { throw new IOException("Console unavailable."); }
+    @Override default void close() { }
+    /** Return a reliable exit signal if available. Failure text must be safe for display. */
     Optional<CompletionStage<Void>> dispatch(LinkTarget target) throws IOException;
 }

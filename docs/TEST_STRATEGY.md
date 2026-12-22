@@ -549,3 +549,182 @@ $saved.SelectNodes('//*[@id]') | Select-Object id,name,sort,targetType
 - Decision **Proceed / Hold** ____________________  Reviewer ____________________
 
 **Hold** for data loss, corruption, incorrect targeting, unconfirmed destructive changes, broken rollback or recovery, concurrent ownership, unintended dispatch, missing required commands, failed required workflows or unexplained timing misses. A required case without evidence remains open. Record automated evidence for hard-to-trigger races separately from manual results. Only proceed when required workflows pass, any remaining environment gaps have explicit reviewer disposition and no blocking defect remains. This decision covers entry into Phase 7 only.
+
+## Batch launch development evidence
+
+On Windows x64, local NTFS, Java 8u101 and JNA 5.18.1, compile the main and test trees with UTF-8 and run the following standalone classes with assertions enabled and the normal application dependencies. Use an interactive disposable Windows desktop with Windows PowerShell and WScript.Shell available. Do not reuse saved targets.
+
+- `linkmanager.application.launch.BatchLauncherCheck` passed. A fake adapter observed a six-entry mixed snapshot with a failure before success, one console, anonymous entries sharing a target, known running and unknown states, relaunch, stale completion, session replacement and three projections.
+- `linkmanager.platform.windows.TargetLauncherCheck` passed. The child recorded its working directory through relative output files, quoted argv boundaries and the Unicode Windows command line. Java 8 on this host changed a character outside its code page to a question mark in main arguments. GetCommandLineW retained the original. The shortcut writer needed ASCII staging. Shell opened the moved Unicode .lnk and a system executable and reported a missing file. Two console runs covered normal submission closure and forced loss of the helper. Isolated commands returned 7, 0 and 0 including a pipe. The probe suppresses the final review pause.
+- The twelve existing checks passed with assertions enabled. Model, SessionEditing, Xml, LinkOrder, Startup and Lifecycle (both with aliases), Transaction, Ownership, Recovery, Dialog, FileMenu and Editing used synthetic inputs. FileMenu and Editing were rerun after final UI wiring changes.
+- EditingCheck used 20 tabs, 100 sections and 5,000 links. A fake dispatcher held the first launch until disposal. The list action selected across sections, measured initial insertion through synchronous paint, and retained revision, redo description and selection. The test checked Run placement beside Delete, header exclusion and context availability. Zero means under one millisecond.
+
+| Action in ms | 1 | 2 | 3 | 4 | 5 |
+|---|---:|---:|---:|---:|---:|
+| First progress | 5 | 0 | 1 | 0 | 1 |
+| Tab switch | 8 | 6 | 5 | 4 | 5 |
+| Sort | 9 | 6 | 3 | 4 | 5 |
+| Confirmed Save | 288 | 265 | 261 | 240 | 240 |
+| Capture through XML verification | 2188 | 2150 | 2111 | 2145 | 2119 |
+
+### Remaining interactive qualification
+
+1. On each supported package, repeat cold start and timed trials on the reference workstation. Use fresh disposable sessions and harmless targets only. Select links across sections under each sort. Compare the visible order with numbered notifications via Edit, right-click inside and outside the selection, R and Run. Type R in inline rename and editable dialogs and verify only text changes. Scroll back, run again and check the newest message. Compare saved XML, dirty state, history and capture eligibility before and after Run.
+2. Open a synthetic text document, folder, shortcut, accessible and denied lab UNC paths and a loopback HTTP/HTTPS fixture in the default browser. Include a missing path before a successful launch. Use an APP argument recorder with empty, quoted, Unicode and trailing-backslash values. Change the startup directory, use %WINDIR% and relative targets and repeat after Save As. Check failures without modal launch errors or argument disclosure.
+3. Interleave APP and WEB with CMD entries such as `echo first`, `cd /d %WINDIR% & set LM_CHECK=1 & exit 7`, `cd & echo %LM_CHECK%` and `echo done | find "done"`. Verify one visible console, isolated state, readable Unicode headings, ordered output and one final key prompt. Repeat with a waiting command and close the window early. Confirm reports and relaunch, including while the first console awaits final review.
+4. During a pending launch, edit, save, sort, switch tabs, queue another Run and exercise canceled and successful New, Open and Exit. Verify stale messages are suppressed and independent programs survive. Monitor native handle counts over repeated batches. Repeat with cold start, sustained edits, simultaneous Save and capture, each logging setting when available, Windows 7 and current Windows, x86 and x64. These development results do not establish release qualification.
+## Phase 7 manual acceptance
+
+Use this section with the **-Launch** switch only. The earlier editing lab has different targets. Never run imported, private or legacy links for these checks.
+
+### Prepare and start
+
+1. Use a standard Windows desktop account, a writable local temp directory, PowerShell, JDK 8 and the Maven cache described under [editing lab setup](#1-prepare-a-safe-windows-lab). The shortcut fixture requires WScript.Shell. Close other development windows normally. Open an interactive PowerShell console at the repository root with `$env:LM_PHASE7` unset so the isolation check starts clean.
+2. Run the following. The [generator](../scripts/New-EditingLab.ps1) compiles the working tree and [probe](../scripts/LaunchProbe.java), creates a unique directory and validates both XML files with the production reader. It never starts Link Manager or opens a link. Supply `-Jdk 'C:\path to JDK'` if needed. If setup fails, stop and resolve the reported prerequisite.
+
+```powershell
+$lab = .\scripts\New-EditingLab.ps1 -Launch
+$lab | Format-List Root, Cases
+$session = Join-Path $lab.Root 'lab\session.xml'
+$baseline = (Get-FileHash -LiteralPath "$($lab.Root)\baseline.xml").Hash
+$results = Join-Path $lab.Root 'results.csv'
+Import-Csv -LiteralPath $results | Format-Table ID,Test,Result
+& $lab.Java -version
+git rev-parse --short HEAD
+git status --short
+
+function Start-LaunchLab {
+    param([ValidateSet('lab','scale')][string]$Area = 'lab')
+    $dir = Join-Path $lab.Root $Area
+    $arguments = '"-Dlinkmanager.programDir={0}" -cp "{1}" linkmanager.LinkManagerApp' -f $dir,$lab.Classpath
+    Start-Process -FilePath $lab.Java -ArgumentList $arguments -WorkingDirectory $dir -PassThru
+}
+$main = Start-LaunchLab
+& $lab.Java -cp $lab.Classpath LaunchProbe serve
+```
+
+3. Leave PowerShell at **Phase 7 ready** during browser tests. The foreground helper serves constant text on 127.0.0.1 only. Press Enter **in PowerShell** to stop it after LP06. If the port is busy or the helper exits, do not run Alpha page or a batch containing it. Free the port by closing only your own prior lab helper and retry the last command. No public site, network share or firewall exception is needed.
+4. Record OS, architecture, JDK, revision and working-tree status with your evidence. Fill the generated results.csv with Pass, Fail, Blocked or Not run, actual observations, evidence and issue references. Use Ctrl+click on individual link rows for multi-selection. Ctrl+A selects within a section. Compare numbered dispatch lines, since windows and completion notices may arrive in a different order. Close test windows between cases and wait for application exit notices.
+
+### LP01 Startup and Run availability
+
+1. Check the startup notification against the printed root under lab\session.xml. Expect **Launch** with Mixed and Finish, and **Individual** with Shell and Twins. Stop on an unexpected path or import prompt.
+2. Select a header, then an individual link. Check Edit and the buttons after each change. Right-click a header.
+3. Select Snow report and Folder shortcut together. Right-click a selected row, dismiss, then right-click Windows folder.
+
+**Expected** — Run sits beside Delete. Run and Edit > Run Selected Links are disabled without a link and enabled with one. A header offers no Run. The selected pair survives the first right-click. The second selects only Windows folder.
+
+### LP02 Four entry points and keyboard focus
+
+1. On Individual select Snow report and use Edit > Run Selected Links. Read and close the text document.
+2. Right-click Folder shortcut and choose Run Selected Links. Check the Explorer path. Close that window.
+3. Focus Windows folder in the list and press R. Close the Windows directory without changing anything.
+4. On Launch select Alpha page and click Run. Close only the lab browser tab.
+5. Click the same link name twice about 800 ms apart. Type R in the rename field, then Escape. Open Edit Link Target, type R in the address field and cancel.
+
+**Expected** — The Unicode report contains “Phase 7 local file opened.” The shortcut opens lab\Work Area. The environment token opens the Windows folder. The default browser shows “Phase 7 browser check passed.” Each invocation retains selection and shows one accepted link. Typing in either editor changes text only. There is no new launch notification, rename or target change. The query token stays out of notifications.
+
+### LP03 APP arguments and independent guards
+
+1. Run Viewer one on Individual. Leave its dialog open and return to Link Manager with Alt+Tab. Compare the working directory and six values below.
+2. Select Viewer one and Viewer two together and run. Look for two dialogs in total, which may overlap. Dismiss both. Wait for both exit messages.
+3. Run Viewer one again and close it. Run Folder shortcut twice separately.
+
+**Expected** — The directory ends in lab\Work Area. The viewer shows the following boundaries. Record any code-page substitution separately. The second request skips Viewer one as running and starts Viewer two despite their identical targets. After exit the first entry runs again. Both shortcut submissions are accepted because the handoff has unknown status.
+
+```text
+1 [two words]
+2 []
+3 [a"b]
+4 [trail\]
+5 [café]
+6 [%WINDIR% & more]
+```
+
+### LP04 Mixed dispatch, isolation and review
+
+1. On Launch in Custom order select all eight links across Mixed and Finish, excluding both headers. Click Run once. Leave the console at FIRST while checking notifications and other windows.
+2. Verify the table below. Keep Echo viewer open. Switch tabs and return. Run Bravo hold again while it waits.
+3. Press a key **in the console** to release the intentional FIRST pause. Read the remaining output. Wait for the automatic final review prompt.
+4. While that prompt remains, run Delta failure alone. Verify a new console and close both at their final prompts. Dismiss the viewer, browser tab and Explorer window.
+
+| Slot | Expected dispatch |
+|---|---|
+| 1 | Zulu missing fails with a missing file message and no modal dialog |
+| 2 | Bravo hold submitted |
+| 3 | Echo viewer started |
+| 4 | Alpha page sent to default browser |
+| 5 | Delta failure submitted |
+| 6 | Charlie folder dispatched |
+| 7 | Final check submitted |
+| 8 | Pipe check submitted |
+
+**Expected** — Immediate progress for eight links, then 7 accepted, 1 failed, 0 skipped. Other targets open while FIRST waits. The repeat skips Bravo hold. One original console shows four headings in order, FIRST, SECOND, the lab directory and THIRD. Exit results are 0, 7, 0, 0. Neither the changed directory nor the variable survives the first interpreter. The deliberate command failure does not change the dispatch summary. Only one automatic pause occurs after the final result. Delta can run again before review ends.
+
+### LP05 Early closure and retry
+
+1. In Custom order select Bravo hold, Delta failure, Final check and Pipe check. Run and wait for FIRST and the submission summary.
+2. Close that console using its X without releasing FIRST. Accept Windows terminal closure only for the test console. Check all four notifications.
+3. Select the same four links, run again, release FIRST and dismiss the final review prompt.
+
+**Expected** — Interrupted or unavailable status identifies each affected command. No permanent guard remains. The retry completes in order without restarting Link Manager.
+
+### LP06 Sort, snapshot and overlapping requests
+
+1. Right-click the Launch tab and select Sort > Name. Run just the six Mixed links. Repeat with Sort > Type after closing the first run’s windows. In each run release FIRST when reached and dismiss final review.
+2. Compare dispatch against the following first words. Keep Finish excluded.
+   - Name — Alpha, Bravo, Charlie, Delta, Echo, Zulu.
+   - Type — Charlie, Zulu, Alpha, Echo, Bravo, Delta.
+3. Restore Custom. Run Bravo hold, Delta failure and Pipe check together. At FIRST, change selection, sort by Name and rename Pipe check to Temporary. Switch to Individual and run Viewer one. Release FIRST and inspect the queued command headings. Close the viewer and console.
+4. Return to Launch and undo the rename and sort. Restore Custom if necessary. Press Enter in PowerShell to stop the browser helper.
+
+**Expected** — Each six-link run has 5 accepted and 1 failed. In Type order SECOND precedes FIRST. The pending command sequence retains the original names and order. The independent viewer starts while FIRST is pending. The new selection is untouched by completion.
+
+### LP07 History and session integrity
+
+1. Close the main window, discarding any pending sort or rename. In PowerShell run the following after the process exits. If the hash differs, record a failure and generate a fresh lab before continuing.
+
+```powershell
+$main.WaitForExit()
+(Get-FileHash -LiteralPath $session).Hash -eq $baseline
+$main = Start-LaunchLab
+```
+
+2. On Individual rename Viewer one to Temporary, then undo. Record the Redo label. Run Viewer one and close it. Verify Redo, redo the rename, then run the renamed link. Close the viewer.
+3. Undo the rename. Exit normally and repeat the wait and hash comparison above. Restart for LP08.
+
+**Expected** — Both comparisons return True. Redo remains available after Run. Undo reverses the rename directly. A clean session exits without a Save prompt. Run alone causes no dirty indicator or recovery prompt.
+
+### LP08 Save, New, Open and Exit
+
+1. In the restarted lab run Bravo hold and Pipe check together. At FIRST rename the Individual tab to Saved. Save with Ctrl+S and confirm while the command is waiting. Release FIRST, then close final review.
+2. Run Bravo hold and Pipe check again. At FIRST choose File > New and cancel the destination picker. Confirm the original session remains active. Repeat New and create a previously unused sibling file called switch.xml in the lab directory.
+3. Release FIRST after the new session appears. Close review. Open the original lab\session.xml with Ctrl+O and check the saved name. Repeat the pending pair and open switch.xml while FIRST waits. Release FIRST and close review.
+4. Reopen session.xml. Run Viewer one and leave it open. Start the pending pair once more. Exit Link Manager normally at FIRST. Verify the viewer remains usable, then close it. Release FIRST if still open and close any remaining test console.
+
+**Expected** — Save succeeds while the command waits and Saved survives reopening. Cancel preserves the session. Already submitted work can finish after switching, without old results appearing in the new session. Exit does not wait for the viewer or kill it. Unsubmitted work may be abandoned. This case exercises queued commands. Use BatchLauncherCheck for deterministic coverage of dispatch slots still waiting when a session changes.
+
+### LP09 Five responsiveness trials
+
+1. Start the isolated large session with `$scale = Start-LaunchLab scale`. Verify 20 tabs, five groups per tab and 50 links per group. The generated PATH links intentionally point to absent files. For release qualification also measure five cold starts from process creation through a usable pane, each within 5 seconds.
+2. In Page 1 edit one link to CMD with body `echo WAIT & pause`. Save and confirm. Run it, leave WAIT open and return to Link Manager.
+3. Record five trials with timestamps or a screen recording. For each trial select five unchanged missing links on Page 2 and measure Run to first painted progress. Switch to Page 3, alternate Name and Custom sort, rename the tab to a unique trial name and confirm Save. Measure visible switch, visible sort and confirmation to success. Return to Page 2 for the next trial.
+4. Release WAIT and dismiss final review. Close the scale window. For the controlled blocked-dispatch and durable recovery measurements run the existing EditingCheck with assertions enabled. The following compiles test classes in the disposable directory only.
+
+```powershell
+$javac = Join-Path (Split-Path $lab.Java) 'javac.exe'
+$tests = (Get-ChildItem .\src\test\java -Recurse -Filter *.java).FullName
+& $javac -encoding UTF-8 -cp $lab.Classpath -d "$($lab.Root)\classes" $tests
+if ($LASTEXITCODE -ne 0) { throw 'Test compilation failed' }
+& $lab.Java -ea -cp $lab.Classpath linkmanager.ui.swing.EditingCheck
+if ($LASTEXITCODE -ne 0) { throw 'EditingCheck failed' }
+```
+
+**Expected** — Each five-link request reports five failures and leaves the UI usable. Every trial must meet progress ≤1,000 ms, switch and sort ≤500 ms each, confirmed Save ≤2,000 ms and verified recovery ≤10,000 ms. Record every timing, including failures. Manual WAIT covers pending command execution. EditingCheck holds dispatch itself and verifies published recovery XML. A stopwatch cannot establish recovery durability.
+
+### LP10 Qualification and cleanup
+
+1. Record outstanding matrix items separately. Repeat batches while watching the application handle count in Task Manager. After all viewers and consoles close, expect the count to settle without sustained growth. On an authorized isolated lab network only, add a PATH to a disposable read-only test share, run it, then repeat with a denied path followed by Viewer one. Use a controlled HTTPS endpoint with a trusted certificate for HTTPS. If unavailable mark those cases Blocked. Never substitute saved targets. Repeat the interactive checks on each claimed Windows/runtime combination and logging level when available.
+2. Close the lab windows normally. Stop the loopback helper with Enter if still running. Retain results.csv, timings and failure evidence outside the generated root. Inspect `$lab.Root` in Explorer. Delete only that exact LM-Launch GUID directory when no longer needed. Generate a new root to reset after Save or a session switch.
+
+**Expected** — The permitted share opens, denial is reported and the viewer still starts. The controlled HTTPS page opens in the default browser. All lab processes and windows close and the disposable directory can be removed. Keep incomplete matrix items visible in the acceptance decision.

@@ -135,3 +135,9 @@ Display each shortcut next to its menu action. Link-list shortcuts apply when th
 - Keep the portable app, its settings, default session, and any log files within the program directory. A custom session may live elsewhere.
 - Target portable Windows 7 and later releases for both 32-bit and 64-bit systems where feasible. Verify each architecture claimed in the release.
 - Keep macOS and Linux as stretch goals.
+
+## Run request lifetime
+
+Run preserves the selection and freezes the active tab’s selected links in display order across sections. R applies only in the focused list. Additional requests queue in order. Skip entries busy at invocation or dispatch, even if they later become idle. Report queue saturation. Shell acceptance cannot confirm that a document opened. Command submission counts as acceptance, with exit or interruption reported separately.
+
+A successful New or Open retires waiting batches and undispatched slots when the new editor is installed. Previously submitted commands and launched programs can continue. Ignore previous-generation feedback. Canceled transitions and Save leave dispatch intact. Exit abandons remaining dispatch and queued console work. A launch already in a native call may complete. Independently started programs continue. Running commands may finish before the helper detects disconnection.

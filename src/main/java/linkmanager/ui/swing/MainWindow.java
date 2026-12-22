@@ -39,6 +39,8 @@ public final class MainWindow extends JFrame {
     private final List<JList<SessionRow>> linkLists = new ArrayList<>();
     private final SessionMenuBuilder menus = new SessionMenuBuilder(this, tabs);
     private List<Tab> displayed;
+    private final javax.swing.JButton run = new javax.swing.JButton("Run");
+    private final linkmanager.application.launch.BatchLauncher launcher;
     private final javax.swing.JButton delete = new javax.swing.JButton("Delete");
     private boolean refreshing;
     private boolean consecutive;
@@ -52,8 +54,10 @@ public final class MainWindow extends JFrame {
      *
      * @param fileDialogs binds a picker to this window on the EDT
      * @param manager owned startup session, released when the window exits
+     * @param platform worker-side launcher owned by this window
      */
-    public MainWindow(SessionManager manager, java.util.function.Function<java.awt.Window, FileDialogs> fileDialogs) {
+    public MainWindow(SessionManager manager, java.util.function.Function<java.awt.Window, FileDialogs> fileDialogs,
+            linkmanager.application.port.TargetLauncher platform) {
         super("Link Manager");
         this.manager = manager;
         this.fileDialogs = fileDialogs;
@@ -68,6 +72,8 @@ public final class MainWindow extends JFrame {
         });
 
         notifications = new NotificationPane("Startup session: " + session);
+        launcher = new linkmanager.application.launch.BatchLauncher(platform, notifications, javax.swing.SwingUtilities::invokeLater);
+        launcher.activate(editor.revision().generation);
         manager.onNotification(message -> {
             SessionEditor origin = manager.editor();
             javax.swing.SwingUtilities.invokeLater(() -> {
@@ -110,7 +116,11 @@ public final class MainWindow extends JFrame {
         delete.addActionListener(e -> menus.invokeList("Delete Selected Links"));
         javax.swing.JPanel bottom = new javax.swing.JPanel(new java.awt.BorderLayout());
         bottom.add(notifications);
-        bottom.add(delete, java.awt.BorderLayout.EAST);
+        javax.swing.JPanel actions = new javax.swing.JPanel(new java.awt.FlowLayout(java.awt.FlowLayout.TRAILING, 8, 5));
+        run.addActionListener(e -> runSelected());
+        actions.add(run);
+        actions.add(delete);
+        bottom.add(actions, java.awt.BorderLayout.NORTH);
         JSplitPane panes = new JSplitPane(JSplitPane.VERTICAL_SPLIT, tabs, bottom);
         panes.setResizeWeight(1.0);
         panes.setPreferredSize(new Dimension(800, 520));
@@ -142,6 +152,7 @@ public final class MainWindow extends JFrame {
             bind(links, "S", "Add Section");
             bind(links, "ctrl G", "Add Section");
             bind(links, "ctrl L", "Add Link");
+            bind(links, "R", "Run Selected Links");
             bind(links, "DELETE", "Delete Selected Links");
             links.setDropMode(DropMode.INSERT);
             links.setDragEnabled(true);
@@ -183,11 +194,27 @@ public final class MainWindow extends JFrame {
         refreshEditMenu();
     }
 
+    /** Read only the active projection, in ascending visible row order. */
+    void runSelected() {
+        if (switching || editor == null) return;
+        java.util.List<linkmanager.model.Link> selected = new java.util.ArrayList<>();
+        for (SessionRow row : listAt(tabs.getSelectedIndex()).getSelectedValuesList()) {
+            if (row.link != null) selected.add(row.link);
+        }
+        launcher.run(selected);
+    }
+
+    @Override public void dispose() {
+        launcher.close();
+        super.dispose();
+    }
+
     private void refreshEditMenu() {
         if (refreshing || switching) return;
         int index = tabs.getSelectedIndex();
         if (index >= 0 && index < editor.tabs().size()) {
             JList<SessionRow> current = linkLists.get(index);
+            run.setEnabled(current.getSelectedValuesList().stream().anyMatch(row -> row.link != null));
             delete.setEnabled(!current.isSelectionEmpty() && current.getSelectedValue().link != null);
             menus.populateEditMenu(edit, editor.tabs().get(index), linkLists.get(index), tabs.getTabCount() > 1);
         }
@@ -285,6 +312,7 @@ public final class MainWindow extends JFrame {
                 this, manager.path().getParent(), fileDialogs.apply(this));
         if (switching) {
             edit.setEnabled(false);
+            run.setEnabled(false);
             delete.setEnabled(false);
             setEnabled(false);
             linkLists.forEach(list -> list.setEnabled(false));
@@ -326,6 +354,7 @@ public final class MainWindow extends JFrame {
                 dispose();
                 return;
             }
+            launcher.activate(editor.revision().generation);
             editor.onChange(this::refreshSession);
             rebuildTabs();
             tabs.setSelectedIndex(0);

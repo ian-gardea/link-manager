@@ -69,3 +69,7 @@ After the configured-session lock check passes, validate eligible recovery data 
 ## Technical design and qualification
 
 Specify the XML and INI formats, application interfaces, lock identity and alias handling, staged write and crash reconciliation protocols, capture scheduling and revision metadata, Windows API bindings, and reproducible build steps in [Technical Design](TECHNICAL_DESIGN.md). Qualify the actual portable packages under NFR-01 and NFR-09. Prioritize an early probe of exclusive access to the actual session file before, during, and after a confirmed in-place Save through the same held handle. Verify that competing opens and replacement attempts fail while the handle is held. Exercise crash boundaries during Save and recovery, including durable journaling before mutation and exact rollback verification before reopening an affected file after an uncommitted write. Also probe native Save As and the 10-second capture deadline under the NFR-05 workload. Use the approved storage matrix and record each tested runtime, OS, architecture, and filesystem.
+
+## Execution boundaries
+
+LinkManagerApp injects WindowsTargetLauncher into MainWindow. SessionMenuBuilder and the focused list route Run to the same visible-row snapshot as the button. The Swing-independent application.launch.BatchLauncher coordinates ordering, guards and OperationEvents. WindowsConsoleBatch owns console communication. All handles and JNA definitions stay in platform.windows. Launch workers share no executor, lock or persistence operation with editing, Save or recovery.

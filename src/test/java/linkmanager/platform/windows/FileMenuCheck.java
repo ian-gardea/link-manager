@@ -56,7 +56,8 @@ public final class FileMenuCheck {
             manager.editor().commands(0).renameTab("Original");
             manager.editor().save();
             SwingUtilities.invokeAndWait(() -> {
-                frame = new MainWindow(manager, linkmanager.platform.windows.SessionDialogs::bind);
+                frame = new MainWindow(manager, linkmanager.platform.windows.SessionDialogs::bind,
+                        target -> { throw new AssertionError("Unexpected launch"); });
                 frame.setVisible(true);
                 tabs = (JTabbedPane) ((JSplitPane) frame.getContentPane()).getTopComponent();
                 file = frame.getJMenuBar().getMenu(0);

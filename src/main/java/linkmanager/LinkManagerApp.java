@@ -23,7 +23,7 @@ public class LinkManagerApp {
             if (manager != null) {
                 try {
                     SessionPrompts.onSwing(() -> {
-                        new MainWindow(manager, SessionDialogs::bind).setVisible(true);
+                        new MainWindow(manager, SessionDialogs::bind, new linkmanager.platform.windows.WindowsTargetLauncher()).setVisible(true);
                         return null;
                     });
                 } catch (RuntimeException failure) {

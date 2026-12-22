@@ -2,11 +2,13 @@
 [CmdletBinding()]
 param(
     [string]$Jdk = 'C:\Program Files\Java\jdk1.8.0_101',
-    [string]$Parent = [IO.Path]::GetTempPath()
+    [string]$Parent = [IO.Path]::GetTempPath(),
+    [switch]$Launch
 )
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
-$base = Join-Path (Resolve-Path -LiteralPath $Parent).Path ("LM-Editing-" + [guid]::NewGuid())
+$prefix = if ($Launch) { 'LM-Launch-' } else { 'LM-Editing-' }
+$base = Join-Path (Resolve-Path -LiteralPath $Parent).Path ($prefix + [guid]::NewGuid())
 $classes = Join-Path $base 'classes'
 $program = Join-Path $base 'lab'
 $java = Join-Path $Jdk 'bin\java.exe'
@@ -20,7 +22,10 @@ foreach ($file in (@($java,$javac) + $jars)) {
     if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing $file" }
 }
 New-Item -ItemType Directory -Path $base | Out-Null
-foreach ($folder in @('classes','lab','blank','recovery','scale','Inbox','Inbox\Nested','Empty','Large')) {
+$folders = if ($Launch) { 'classes','lab','lab\Work Area','scale' } else {
+    'classes','lab','blank','recovery','scale','Inbox','Inbox\Nested','Empty','Large'
+}
+foreach ($folder in $folders) {
     New-Item -ItemType Directory -Path (Join-Path $base $folder) | Out-Null
 }
 $cp = (@($classes) + $jars) -join ';'
@@ -31,6 +36,52 @@ $utf8 = New-Object System.Text.UTF8Encoding($false)
 function Write-LabText([string]$relative, [string]$content) {
     [IO.File]::WriteAllText((Join-Path $base $relative), $content, $utf8)
 }
+if ($Launch) {
+    & $javac -encoding UTF-8 -cp $cp -d $classes "$PSScriptRoot\LaunchProbe.java"
+    if ($LASTEXITCODE -ne 0) { throw 'Launch probe compilation failed.' }
+    $document = "Report $([char]0x2603).txt"
+    Write-LabText "lab\$document" 'Phase 7 local file opened.'
+    $shortcut = Join-Path $program 'Report.lnk'
+    $writer = New-Object -ComObject WScript.Shell
+    $link = $writer.CreateShortcut($shortcut)
+    $link.TargetPath = Join-Path $program 'Work Area'
+    $link.Save()
+    if (!(Test-Path -LiteralPath $shortcut)) { throw 'Shortcut creation failed.' }
+    $exe = [Security.SecurityElement]::Escape((Join-Path $Jdk 'bin\javaw.exe'))
+    $probe = [Security.SecurityElement]::Escape($classes)
+    $app = "<target><executable>$exe</executable><arg>-cp</arg><arg>$probe</arg><arg>LaunchProbe</arg><arg>show</arg><arg>two words</arg><arg/><arg>a&quot;b</arg><arg>trail\</arg><arg>caf&#233;</arg><arg>%WINDIR% &amp; more</arg><workingDirectory>Work Area</workingDirectory></target>"
+    $small = @"
+<session version="2" commitId="$([guid]::NewGuid())">
+<tab id="t1" name="Launch" automaticName="false" sort="CUSTOM">
+<section id="s1" name="Mixed" type="section">
+<link id="a" name="Zulu missing" targetType="PATH"><target>absent.txt</target></link>
+<link id="b" name="Bravo hold" targetType="CMD"><target>echo FIRST &amp; set LM_PHASE7=changed &amp; cd /d "%WINDIR%" &amp; pause</target></link>
+<link id="c" name="Echo viewer" targetType="APP">$app</link>
+<link id="d" name="Alpha page" targetType="WEB"><target>http://127.0.0.1:18747/phase7?token=hidden-test</target></link>
+<link id="e" name="Delta failure" targetType="CMD"><target>echo SECOND &amp; exit 7</target></link>
+<link id="f" name="Charlie folder" targetType="PATH"><target>Work Area</target></link>
+</section>
+<section id="s2" name="Finish" type="section">
+<link id="g" name="Final check" targetType="CMD"><target>cd &amp; if defined LM_PHASE7 exit 9</target></link>
+<link id="h" name="Pipe check" targetType="CMD"><target>echo THIRD | "%SystemRoot%\System32\find.exe" "THIRD"</target></link>
+</section>
+</tab>
+<tab id="t2" name="Individual" automaticName="false" sort="CUSTOM">
+<section id="s3" name="Shell" type="section">
+<link id="i" name="Snow report" targetType="PATH"><target>$document</target></link>
+<link id="j" name="Folder shortcut" targetType="PATH"><target>Report.lnk</target></link>
+<link id="k" name="Windows folder" targetType="PATH"><target>%WINDIR%</target></link>
+</section>
+<section id="s4" name="Twins" type="section">
+<link id="l" name="Viewer one" targetType="APP">$app</link>
+<link id="m" name="Viewer two" targetType="APP">$app</link>
+</section>
+</tab>
+</session>
+"@
+    Write-LabText 'baseline.xml' $small
+    Write-LabText 'lab\session.xml' $small
+} else {
 $small = @"
 <session version="2" commitId="$([guid]::NewGuid())">
 <tab id="t1" name="Work" automaticName="false" sort="CUSTOM">
@@ -67,6 +118,7 @@ foreach ($name in @('A.txt','b two.txt',("c" + [char]0x2603 + ".txt"),'Nested\ig
     Write-LabText "Inbox\$name" ''
 }
 1..2000 | ForEach-Object { Write-LabText ("Large\{0:D4}.txt" -f $_) '' }
+}
 $xml = New-Object Text.StringBuilder
 [void]$xml.Append('<session version="2" commitId="' + [guid]::NewGuid().ToString() + '">')
 foreach ($t in 1..20) {
@@ -81,11 +133,18 @@ foreach ($t in 1..20) {
     [void]$xml.Append('</tab>')
 }
 Write-LabText 'scale\session.xml' ($xml.Append('</session>').ToString())
-$cases = Get-Content -LiteralPath "$repo\docs\TEST_STRATEGY.md" -Encoding UTF8 |
+if ($Launch) {
+    & $java -cp $cp LaunchProbe verify "$program\session.xml" "$base\scale\session.xml"
+    if ($LASTEXITCODE -ne 0) { throw 'Launch lab validation failed.' }
+}
+$cases = @(Get-Content -LiteralPath "$repo\docs\TEST_STRATEGY.md" -Encoding UTF8 |
     ForEach-Object {
         if ($_ -match '^### ([A-Z]+[0-9]+) (.+)$') {
-            [pscustomobject]@{ID=$Matches[1];Test=$Matches[2];Result='Not run';Actual='';Evidence='';Issue='';Retest=''}
+            if ($Matches[1].StartsWith('LP') -eq [bool]$Launch) {
+                [pscustomobject]@{ID=$Matches[1];Test=$Matches[2];Result='Not run';Actual='';Evidence='';Issue='';Retest=''}
+            }
         }
-    }
+    })
+if (!$cases.Count) { throw 'No acceptance cases found.' }
 $cases | Export-Csv -NoTypeInformation -Encoding UTF8 -LiteralPath "$base\results.csv"
 [pscustomobject]@{Root=$base;Java=$java;Classpath=$cp;Cases=$cases.Count}

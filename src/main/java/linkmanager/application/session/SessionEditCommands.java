@@ -221,13 +221,13 @@ public final class SessionEditCommands {
     /** Renames a link without changing any target fields. */
     public void renameLink(Section section, Link link, String name) {
         updateLink(section, link, "Link " + link.name + " renamed to " + name,
-                old -> new Link(old.id, SessionValidator.name(name), old.target));
+                old -> old.revised(SessionValidator.name(name), old.target));
     }
 
     /** Replaces all target fields, including APP arguments and the optional working directory. */
     public void updateLinkTarget(Section section, Link link, LinkTarget target) {
         updateLink(section, link, "Target updated for link " + link.name, old -> SessionValidator.validate(
-                new Link(old.id, old.name, target)));
+                old.revised(old.name, target)));
     }
 
     /** Removes a selection spanning multiple sections in one revision. */

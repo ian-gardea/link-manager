@@ -75,6 +75,7 @@ final class SessionMenuBuilder {
         edit.add(historyItem("Redo", editor.redoDescription(), "ctrl Y", window::redo));
         edit.add(action("Undo All", "ctrl R", () -> window.undo(true))).setEnabled(editor.canUndo());
         edit.addSeparator();
+        edit.add(runItem(links));
         if (tabs.isFocusOwner()) {
             tabItems(edit.getPopupMenu(), tab);
             addCreationItems(edit.getPopupMenu(), tab, null, Collections.emptyList(), links);
@@ -157,8 +158,7 @@ final class SessionMenuBuilder {
             if (row.link == null) {
                 menu.add(menuItem("Rename Section", null, tab, row, Collections.singletonList(row)));
             } else {
-                menu.add(menuItem(new ListShortcutMenuItem("Run Selected Links", focusList),
-                        "R", tab, row, selection));
+                if (focusList == null) menu.add(runItem(null));
                 if (selection.size() == 1) {
                     menu.add(menuItem("Rename Link", null, tab, row, selection));
                     menu.add(menuItem("Edit Link Target", null, tab, row, selection));
@@ -202,9 +202,8 @@ final class SessionMenuBuilder {
         if (shortcut != null) {
             item.setAccelerator(KeyStroke.getKeyStroke(shortcut));
         }
-        if (tab == null || item.getText().startsWith("Run")) {
-            if (tab == null) item.addActionListener(e -> window.notifyUser(item.getText()));
-            else item.setEnabled(false);
+        if (tab == null) {
+            item.addActionListener(e -> window.notifyUser(item.getText()));
             return item;
         }
         SessionEditor origin = window.currentEditor();
@@ -220,7 +219,19 @@ final class SessionMenuBuilder {
         return item;
     }
 
+    private JMenuItem runItem(JList<SessionRow> list) {
+        JMenuItem item = new ListShortcutMenuItem("Run Selected Links", list);
+        item.setAccelerator(KeyStroke.getKeyStroke("R"));
+        item.setEnabled(list == null || list.getSelectedValuesList().stream().anyMatch(row -> row.link != null));
+        item.addActionListener(e -> window.runSelected());
+        return item;
+    }
+
     void invokeList(String label) {
+        if ("Run Selected Links".equals(label)) {
+            window.runSelected();
+            return;
+        }
         if (window.isSwitching()) return;
         int index = tabs.getSelectedIndex();
         JList<SessionRow> list = window.listAt(index);
