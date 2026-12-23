@@ -56,15 +56,11 @@ final class SessionMenuBuilder {
         file.addSeparator();
         file.add(action("Exit", "alt F4", () -> window.request(Action.EXIT)));
 
-        JMenu help = new JMenu("Help");
-        help.add(menuItem("About", null, null, null, Collections.emptyList()));
-        help.add(menuItem("Instructions", null, null, null, Collections.emptyList()));
-
         JMenuBar bar = new JMenuBar();
         bar.add(file);
         bar.add(edit);
         bar.add(window.viewMenu());
-        bar.add(help);
+        bar.add(new HelpMenu(window));
         return bar;
     }
 

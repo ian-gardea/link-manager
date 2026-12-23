@@ -149,8 +149,10 @@ Display each shortcut next to its menu action. Link-list shortcuts apply when th
 
 ## Help menu
 
-- **About** displays the program author, version, and runtime requirements.
-- **Instructions** displays program instructions or opens `README.md` or an equivalent user guide.
+- **Alt+H** opens Help. List **Instructions** first, followed by a separator and **About**.
+- **Instructions** (F1) opens a single resizable, modeless offline guide with topic navigation and a keyboard reference. Bring the existing guide forward when reopened.
+- **About** displays the author, copyright, Maven project version, runtime requirements, running Java version and architecture. Include the bundled GPL v3 license and a link to the GitHub project.
+- Escape closes the active Help dialog.
 
 ## Portability and platform coverage
 

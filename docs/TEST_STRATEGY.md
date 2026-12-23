@@ -739,3 +739,9 @@ Run the following Java entry points with assertions enabled and the project depe
 - `linkmanager.ui.swing.SettingsCheck` uses the real Settings dialog with a scripted file picker. It checks the shortcut, dropdown, rejected session, successful replacement, preference persistence, theme and font changes, layout reset and cancellation.
 
 For manual acceptance, open two instances with different disposable sessions. Change visibility in View, reset the layout, and verify visibility survives restart. Confirm Restore Defaults only after checking Cancel. Apply DEBUG and run a controlled batch, inspect the logs, then switch to OFF and verify notifications continue. Deny INI writes, verify the dialog stays open and previous values survive, then retry after restoring access. Repeat with a non-writable logs folder and check that Apply resumes logging after access returns.
+
+## Phase 10 Help menu
+
+Run Maven package to filter the project version and include the root LICENSE. Run `linkmanager.ui.swing.HelpCheck` with assertions enabled, target/test-classes and the packaged JAR on the classpath. Pass the POM project version as the first argument. The check opens every topic, checks window reuse and Escape, and verifies About and the bundled license.
+
+For manual acceptance, use Alt+H and F1 from the main window. Leave Instructions open while editing, change the theme and font size, and check scrolling and topic selection. Confirm the guide and license work offline. With a browser available, click the project URL in About and verify the repository opens.

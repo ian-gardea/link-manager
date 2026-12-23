@@ -1,0 +1,91 @@
+<h2>Getting Started</h2>
+<p>A session is an XML file containing your tabs, sections and links. Try adding a website to your first tab.</p>
+<ol>
+<li>Right-click the empty list and choose <b>Add Link</b>.</li>
+<li>Enter <b>https://example.com</b> as the target. Check the suggested name and WEB type, then accept the link.</li>
+<li>Select the link and click <b>Run</b>. Check the notification pane below the list for results.</li>
+<li>Press <b>Ctrl+S</b> and confirm to keep your changes.</li>
+</ol>
+<p>Choose a topic on the left. You can leave this window open while you work.</p>
+
+<h2>Managing Sessions</h2>
+<p>On first use, Link Manager creates session.xml in the program folder with one Default tab. It remembers the last file opened successfully.</p>
+<p><b>File &gt; New</b> creates a blank session. Choose a different filename to keep the current file. <b>Open</b> switches to an existing session. <b>Save</b> asks before writing edits to the current file.</p>
+<p>When switching or exiting with pending changes, choose <b>Save</b> to keep them, <b>Discard</b> to leave them behind or <b>Cancel</b> to stay.</p>
+<p><b>Undo</b> reverses the last edit. <b>Redo</b> reapplies it until you make another edit. Saving keeps this history. <b>Undo All</b> restores the session as it was when opened, including reversing saved edits. This clears both histories. Save again to write the restored state.</p>
+
+<h2>Managing Tabs</h2>
+<p>Use tabs for different activities, such as Work and Home. Right-click a tab and select <b>Add Tab</b> to insert one after it. Double-click a tab to rename it.</p>
+<p><b>Delete All Sections and Links</b> empties a tab but keeps its name. <b>Delete Tab</b> removes it and its contents. Deleting the last tab gives you a new empty Default tab.</p>
+<p>To reorganize links across tabs, create the destination first, then use <b>Move to Tab</b> on the selected links.</p>
+
+<h2>Managing Sections</h2>
+<p>Sections group links inside a tab. Select a row and press <b>Ctrl+G</b> to insert a section after it. If you add a link to an empty tab, a default section is created automatically. Double-click a heading to rename it.</p>
+<p>Click a heading to select the section and its links. Ctrl+click headings to add or remove whole sections. Right-click a heading and choose <b>Select Links in Section</b> to select just its links.</p>
+<p><b>Delete Section and Merge</b> removes headings and keeps the links. A default section holds any links left without a heading. <b>Delete Section and Links</b> removes both. Check the selected sections before confirming.</p>
+
+<h2>Managing Links</h2>
+<p>Right-click a row and choose <b>Add Link</b>. A heading puts the new link first in that section in manual order. Enter a target, check the suggested type and change the name if needed.</p>
+<ul>
+<li><b>PATH</b> opens a file, folder, share or shortcut using Windows. For example, C:\Windows opens a folder.</li>
+<li><b>WEB</b> opens an HTTP or HTTPS address. Recognized bare domains such as example.com use HTTPS.</li>
+<li><b>APP</b> starts an executable. Add arguments individually in order and optionally set its working directory. For example, use C:\Windows\System32\notepad.exe with a text file path as one argument.</li>
+<li><b>CMD</b> runs a Command Prompt command. Choose CMD explicitly and enter a command such as <b>echo Hello</b>.</li>
+</ul>
+<p>Double-click a link for <b>Edit Link</b>. To edit in place, click a name or target, pause, then click it again. Use the Type cell for compatible conversions. Review arguments and working directory before changing an APP link to another type.</p>
+<p>To remove entries, select the links, click <b>Delete</b> and confirm. This removes the links from your session and leaves the target files in place.</p>
+
+<h2>Running Links</h2>
+<p>Only run targets you trust. Inspect commands and program arguments before launching links from a shared session.</p>
+<p>Ctrl+click individual links or Shift+click a range, then click <b>Run</b>. Links launch in displayed order. A failure does not stop the remaining launches. Your browser controls where websites appear.</p>
+<p>CMD links in one batch share a console and run in order. After the last command, review the output and press a key to continue.</p>
+<p>Link Manager skips a repeated launch while it can tell that the same entry is starting or running. Separate entries with the same target can run independently.</p>
+
+<h2>Sorting and Moving</h2>
+<p>Click <b>Name</b>, <b>Type</b> or <b>Target</b> to sort within each section. Type groups links by type and then name. Click the active header again to return to <b>Custom</b> order.</p>
+<p>Drag a link within its section to make the resulting order your custom order. Drag it into another section to keep the current sort. Drag a heading to change the boundary between sections.</p>
+<p>Right-click selected links and choose <b>Move to Tab</b>. Pick a section to append there, or pick the tab itself to use its last section. The destination sort determines where the links appear.</p>
+<p>Drag column dividers to resize. Use <b>View</b> to show or hide Type and Target. Hover over a shortened target to read it.</p>
+
+<h2>Import and Export</h2>
+<p><b>Add multiple links.</b> Drop files or text into the list. Each nonblank line becomes a link. Dropping a folder adds its immediate files and skips subfolders. To link to the folder itself, use Add Link with PATH.</p>
+<p><b>Share or back up a session.</b> Save your edits, then exit or switch sessions to release the file lock. Copy the XML file in File Explorer. Review it for private paths or arguments before sharing. Open a copy with <b>File &gt; Open</b> to work on it separately.</p>
+<p><b>Open a 1.0 session.</b> Confirm conversion and choose a separate destination to preserve the original. Separators become sections. Review the list of skipped CUSTOM_VAR entries and recreate any you need with supported targets.</p>
+
+<h2>Settings</h2>
+<p>Choose <b>Edit &gt; Settings</b>. <b>Apply</b> saves preferences and keeps the dialog open. <b>OK</b> saves and closes. <b>Cancel</b> drops unapplied changes.</p>
+<p><b>General.</b> Browse for another session, then apply to open it. The last successful choice becomes the startup file.</p>
+<p><b>Appearance.</b> Choose System default, Light or Dark and a system or custom font size (10 to 24 points). Restore Default Layout resets placement, dividers and widths while keeping your theme and column visibility.</p>
+<p><b>Logging.</b> Choose OFF, ERROR, WARN, INFO or DEBUG. ERROR is the default. Increase detail temporarily to investigate a problem. File size and count default to 5 MB and 5 files. Use Open Log Folder to find them.</p>
+<p><b>Restore Defaults</b> resets preferences after confirmation. Settings are stored separately from session edits in link-manager.ini beside the application. If editing it manually, close Link Manager first. Changes load at startup.</p>
+
+<h2>Keyboard Shortcuts</h2>
+<h3>Main window</h3>
+<table cellpadding="4">
+<tr><td>Ctrl+N</td><td>New session</td></tr>
+<tr><td>Ctrl+O</td><td>Open session</td></tr>
+<tr><td>Ctrl+S</td><td>Save with confirmation</td></tr>
+<tr><td>Ctrl+Z / Ctrl+Y</td><td>Undo / Redo</td></tr>
+<tr><td>Ctrl+R</td><td>Undo All back to the opening snapshot</td></tr>
+<tr><td>Ctrl+,</td><td>Settings</td></tr>
+<tr><td>Alt+F4</td><td>Exit the main window</td></tr>
+<tr><td>Alt+H / F1</td><td>Open Help menu / Instructions</td></tr>
+</table>
+<h3>Link list with focus</h3>
+<table cellpadding="4">
+<tr><td>Ctrl+L</td><td>Add Link</td></tr>
+<tr><td>Ctrl+G or S</td><td>Add Section</td></tr>
+<tr><td>Ctrl+A</td><td>Select section, then all rows on the tab</td></tr>
+<tr><td>R</td><td>Run selected links</td></tr>
+<tr><td>Delete</td><td>Delete selected links or, with a heading focused, sections and their links</td></tr>
+<tr><td>Shift+Delete</td><td>Remove section headings and keep links</td></tr>
+</table>
+<h3>Link list or tab strip</h3>
+<p><b>F2</b> renames the selected item inline. <b>Enter</b> opens the edit or rename dialog. On the tab strip, <b>Delete</b> deletes the active tab.</p>
+<p>While editing inline, <b>Enter</b> accepts and <b>Escape</b> cancels. In Help, <b>Escape</b> closes the active window.</p>
+
+<h2>Troubleshooting</h2>
+<p><b>Cannot open a session?</b> Close any other instance using the file. Check that the drive is connected and the folder is writable. At startup choose Open Existing File to locate a valid session, or Cancel to quit.</p>
+<p><b>Interrupted while editing?</b> If offered recovery, accept and save to a new filename so you can compare files. Canceling the picker returns to the prompt. Declining recovery discards the recovery copy.</p>
+<p><b>Save failed?</b> Keep the window open. Check free space, permissions and drive availability before retrying. Preserve any recovery files.</p>
+<p><b>A link did not open?</b> Check the notification pane, then verify the path, network connection, address or APP arguments in Edit Link. For more detail use Settings &gt; Logging &gt; Open Log Folder. Notifications remain available during this run even with logging off.</p>
