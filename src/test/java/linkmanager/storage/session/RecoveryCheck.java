@@ -32,6 +32,7 @@ import linkmanager.storage.xml.SessionWriter;
 public final class RecoveryCheck {
     private static final long LIMIT = TimeUnit.SECONDS.toNanos(10);
 
+    /** Find the current candidate for one generation without relying on global publication order. */
     private static RecoveryLedger.Image latest(Path program, String generation) throws Exception {
         RecoveryLedger ledger = new RecoveryLedger(program);
         for (RecoveryLedger.Candidate candidate : ledger.candidates()) {
@@ -43,6 +44,7 @@ public final class RecoveryCheck {
         return null;
     }
 
+    /** Wait for durable publication within the measured recovery deadline. */
     private static RecoveryLedger.Image await(Path program, SessionEditor.Revision revision,
             long start) throws Exception {
         do {
@@ -59,6 +61,7 @@ public final class RecoveryCheck {
         throw new AssertionError("Missed capture deadline");
     }
 
+    /** Decode the actual stored bytes so assertions cover payload content as well as metadata. */
     private static List<Tab> decode(RecoveryLedger.Image image) throws IOException {
         return SessionReader.read(new ByteArrayInputStream(image.xml));
     }
@@ -160,6 +163,7 @@ public final class RecoveryCheck {
         }
     }
 
+    /** Open the disposable ledger directly for fault injection. */
     private static Connection connection(Path program) throws Exception {
         return DriverManager.getConnection("jdbc:sqlite:" + program.resolve("link-manager-transactions.db"));
     }
@@ -182,6 +186,7 @@ public final class RecoveryCheck {
         }
     }
 
+    /** Reclaim a terminated owner's image and check that unfinished work did not replace it. */
     private static void orphan(Path program, Path source, Path other) throws Exception {
         Process child = new ProcessBuilder(Paths.get(System.getProperty("java.home"), "bin", "java.exe").toString(),
                 "-ea", "-cp", System.getProperty("java.class.path"), RecoveryCheck.class.getName(),
@@ -254,6 +259,7 @@ public final class RecoveryCheck {
         }
     }
 
+    /** Construct the larger XML fixture used to measure publication under load. */
     private static byte[] workload() throws Exception {
         List<Tab> tabs = new ArrayList<>();
         for (int t = 0; t < 20; t++) {
@@ -390,6 +396,7 @@ public final class RecoveryCheck {
         assert new RecoveryLedger(program).candidates().isEmpty();
     }
 
+    /** Dispatch the crash child or run recovery trials against disposable program directories. */
     public static void main(String[] args) throws Exception {
         if (!RecoveryCheck.class.desiredAssertionStatus()) {
             throw new AssertionError("Run with -ea");

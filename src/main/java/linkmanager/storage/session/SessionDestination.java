@@ -20,6 +20,7 @@ public final class SessionDestination implements SessionStorage {
     private final Path program;
     private final SessionFileLock.WriteProbe probe;
 
+    /** Scope transactions and reserved program files to the supplied installation directory. */
     public SessionDestination(Path program) {
         this(program, point -> { });
     }
@@ -82,6 +83,9 @@ public final class SessionDestination implements SessionStorage {
                 true, overwrite, replaceActive);
     }
 
+    /**
+     * Reserve a destination through confirmation and transfer its handle only on success. A refusal returns null.
+     */
     private SessionStore write(SessionStore source, Path selected, byte[] xml, String operation,
             boolean allowSource, Predicate<Path> overwrite, Predicate<Path> replaceActive) throws IOException {
         if (!selected.isAbsolute() || selected.getFileName() == null) {
@@ -97,6 +101,7 @@ public final class SessionDestination implements SessionStorage {
                 && Files.isSameFile(program, selected.getParent())) {
             throw new IOException("Choose a different filename. This name is reserved for application data.");
         }
+        // 1. Resolve aliases before opening a competing handle to the owned source.
         if (source.owns(selected)) {
             if (!allowSource) {
                 throw new IOException("Choose a separate file to preserve the legacy session.");
@@ -107,6 +112,7 @@ public final class SessionDestination implements SessionStorage {
             source.replace(selected, xml, operation);
             return source;
         }
+        // 2. Try existing ownership first. Exclusive creation handles a missing file without truncating a racing creator.
         SessionStore target;
         try {
             target = new SessionStore(program, selected, null, null, probe, false);
@@ -123,6 +129,7 @@ public final class SessionDestination implements SessionStorage {
         }
         boolean transfer = false;
         try {
+            // 3. Recheck protected files by identity because a different spelling may name the same object.
             if (target.owns(ini) || target.owns(database)) {
                 throw new IOException("The destination identifies a program data file.");
             }
@@ -133,6 +140,7 @@ public final class SessionDestination implements SessionStorage {
             transfer = true;
             return target;
         } finally {
+            // Cancellation and errors leave the caller owning only the original session.
             if (!transfer) {
                 target.close();
             }

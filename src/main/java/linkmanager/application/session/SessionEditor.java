@@ -18,6 +18,7 @@ public final class SessionEditor {
     /** Persist exactly the confirmed revision or throw without advancing the baseline. */
     @FunctionalInterface
     public interface SaveAction {
+        /** Persist the supplied revision. An IOException leaves the editor's saved baseline unchanged. */
         void save(List<Tab> snapshot, String generation, long revision) throws IOException;
     }
 
@@ -96,14 +97,17 @@ public final class SessionEditor {
         recovery = ignored -> { };
     }
 
+    /** Compare content with the saved baseline so undo can clear the pending indicator. */
     public boolean hasPendingChanges() {
         return !current.equals(saved);
     }
 
+    /** Report whether there is a prior snapshot to restore. */
     public boolean canUndo() {
         return !undoStack.isEmpty();
     }
 
+    /** Report whether an undone snapshot is still available. */
     public boolean canRedo() {
         return !redoStack.isEmpty();
     }
@@ -123,12 +127,14 @@ public final class SessionEditor {
         return edit("Session changed", command);
     }
 
+    /** Apply one command to a draft. A rejected or unchanged draft leaves both history stacks intact. */
     boolean edit(String message, Consumer<List<Tab>> command) {
         List<Tab> draft = new ArrayList<>(current.tabs);
         command.accept(draft);
         if (draft.equals(current.tabs)) {
             return false;
         }
+        // Construct the snapshot before clearing redo so validation failures preserve history.
         SessionSnapshot next = new SessionSnapshot(draft);
         redoStack.clear();
         undoStack.push(new HistoryEntry(current, message));
@@ -136,6 +142,7 @@ public final class SessionEditor {
         return true;
     }
 
+    /** Advance the revision before notifying recovery and presentation listeners. */
     private void publish(String message, SessionSnapshot next) {
         current = next;
         revision = new Revision(revision.generation, revision.number + 1, next);
@@ -153,6 +160,7 @@ public final class SessionEditor {
         restore(redoStack, undoStack, "Redid");
     }
 
+    /** Transfer one history step and publish the restored content under a fresh revision. */
     private void restore(Deque<HistoryEntry> from, Deque<HistoryEntry> to, String verb) {
         if (from.isEmpty()) return;
         HistoryEntry entry = from.pop();

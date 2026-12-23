@@ -23,6 +23,7 @@ final class PopupListener extends MouseAdapter {
         handlePopupTrigger(event);
     }
 
+    /** Check both mouse phases because the platform determines which one triggers a popup. */
     private void handlePopupTrigger(MouseEvent event) {
         if (event.isPopupTrigger()) {
             showPopup.accept(event);

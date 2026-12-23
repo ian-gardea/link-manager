@@ -10,6 +10,7 @@ public final class DefaultSessionFactory {
 
     /** Return fresh identifiers for this creation only. */
     public static byte[] contents() {
+        // Generate both IDs per creation so independent portable defaults do not share an identity.
         String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                 + "<session version=\"2\" commitId=\"" + UUID.randomUUID() + "\">\n"
                 + "  <tab id=\"" + UUID.randomUUID()

@@ -10,6 +10,7 @@ import linkmanager.storage.settings.StartupSettings;
 
 /** Wire all adapters to the same portable program directory. */
 public final class SessionServices {
+    /** Keep platform wiring behind the static factories. */
     private SessionServices() {}
 
     /** Start with configured selection, conversion and recovery enabled. */

@@ -22,6 +22,7 @@ public final class SessionEditCommands {
         tab = revision.tabs.get(index);
     }
 
+    /** Flatten section headers and their links once, in stored order, for this command's draft. */
     private List<Object> rows() {
         if (rows != null) return rows;
         rows = new ArrayList<>();
@@ -38,18 +39,22 @@ public final class SessionEditCommands {
         throw new IllegalArgumentException("Tab is no longer available.");
     }
 
+    /** Identify a single link by name and summarize a batch by count for undo history. */
     private static String linkLabel(List<Link> links) {
         return links.size() == 1 ? "Link " + links.get(0).name : links.size() + " links";
     }
 
+    /** Reject stale dialogs and delayed imports before applying their indices to a newer revision. */
     private boolean apply(String message, java.util.function.Consumer<List<Tab>> change) {
         return revision == editor.revision() && editor.edit(message, change);
     }
 
+    /** Allocate an independent identity even when the new entry duplicates existing content. */
     private static String id() {
         return UUID.randomUUID().toString();
     }
 
+    /** Start with manual ordering so the first insertion retains its chosen position. */
     private static Tab blank(String title) {
         return new Tab(id(), title, true, "CUSTOM", Collections.emptyList());
     }
@@ -105,6 +110,7 @@ public final class SessionEditCommands {
         return apply(message, tabs -> tabs.set(index, rename ? updated.withName(SessionValidator.name(folder)) : updated));
     }
 
+    /** Return the insertion point after the exact anchor, or the end for a null anchor. */
     private int gap(Object anchor) {
         if (anchor == null) return rows().size();
         for (int i = 0; i < rows().size(); i++) if (rows().get(i) == anchor) return i + 1;
@@ -201,6 +207,7 @@ public final class SessionEditCommands {
                 old -> new Section(old.id, SessionValidator.name(name), old.links));
     }
 
+    /** Apply a section transformation to the captured tab as a single undoable change. */
     private void editSection(Section section, String message, UnaryOperator<Section> operation) {
         List<Section> sections = new ArrayList<>(tab.sections);
         int position = locate(sections, section, item -> item.id);

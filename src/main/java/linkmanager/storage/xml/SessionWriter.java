@@ -52,12 +52,14 @@ public final class SessionWriter {
         }
     }
 
+    /** Create the child in the parent's document and append it in model order. */
     private static Element child(Element parent, String tag) {
         Element element = parent.getOwnerDocument().createElement(tag);
         parent.appendChild(element);
         return element;
     }
 
+    /** Attach stable identity and display name to a newly appended element. */
     private static Element named(Element parent, String tag, String id, String name) {
         Element element = child(parent, tag);
         element.setAttribute("id", id);
@@ -65,6 +67,7 @@ public final class SessionWriter {
         return element;
     }
 
+    /** Encode target-specific fields while preserving individual application argument boundaries. */
     private static void writeLink(Element group, Link link) {
         Element item = named(group, "link", link.id, link.name);
         item.setAttribute("targetType", link.target.kind.name());

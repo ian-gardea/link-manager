@@ -11,6 +11,7 @@ import linkmanager.application.port.WindowLayout;
 final class WindowPlacement {
     private WindowPlacement() {}
 
+    /** Choose usable window bounds from saved preferences and the available screens. */
     static Rectangle restore(WindowLayout layout, Rectangle defaults) {
         GraphicsEnvironment environment = GraphicsEnvironment.getLocalGraphicsEnvironment();
         Rectangle primary = workArea(environment.getDefaultScreenDevice());
@@ -21,6 +22,7 @@ final class WindowPlacement {
         return fit(layout, defaults, primary);
     }
 
+    /** Exclude desktop insets such as the taskbar from the usable rectangle. */
     private static Rectangle workArea(GraphicsDevice device) {
         java.awt.GraphicsConfiguration config = device.getDefaultConfiguration();
         Rectangle area = new Rectangle(config.getBounds());
@@ -32,6 +34,7 @@ final class WindowPlacement {
         return area;
     }
 
+    /** Fit saved or default bounds inside the chosen work area. */
     static Rectangle fit(WindowLayout layout, Rectangle defaults, Rectangle area) {
         int width = Math.min(area.width, layout.width >= 320 ? layout.width : defaults.width);
         int height = Math.min(area.height, layout.height >= 240 ? layout.height : defaults.height);

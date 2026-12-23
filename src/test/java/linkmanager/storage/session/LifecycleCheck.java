@@ -42,6 +42,7 @@ public final class LifecycleCheck {
         return SessionLifecycle.run(manager, action, manager.editor().revision(), decision, prompts, s -> { });
     }
 
+    /** Verify rejection leaves the original session available to the caller. */
     private void rejected(SessionLifecycle.Action action, Path path) throws IOException {
         SessionEditor before = manager.editor();
         try {
@@ -86,6 +87,7 @@ public final class LifecycleCheck {
         }
     }
 
+    /** Stop a child at the named boundary and examine the durable outcome from a fresh process. */
     private static void interrupt(String boundary) throws Exception {
         Path program = Files.createTempDirectory("runtime interruption ");
         Path target = program.resolve("destination.xml");
@@ -107,6 +109,7 @@ public final class LifecycleCheck {
         assert new RecoveryLedger(program).candidates().size() == (committed ? 0 : 1);
     }
 
+    /** Exercise runtime file commands with scripted decisions and optional filesystem aliases. */
     private void exercise(Path program, boolean aliases) throws Exception {
         Path local = Files.write(program.resolve("session.xml"), DefaultSessionFactory.contents());
         Path alias = aliases ? Files.createLink(program.resolve("alias.xml"), local) : local;

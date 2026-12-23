@@ -16,6 +16,7 @@ import linkmanager.platform.windows.SessionFileLock;
 final class LegacyRollbackFixture {
     private LegacyRollbackFixture() {}
 
+    /** Reproduce a legacy prepared record for the owned file with both transaction images. */
     static void prepare(Path program, SessionFileLock file, byte[] before, byte[] after) throws IOException {
         Path prepared = program.resolve("rollback-" + file.identity() + ".prepared");
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
@@ -42,6 +43,7 @@ final class LegacyRollbackFixture {
         }
     }
 
+    /** Match the checksum format expected by the legacy reader. */
     private static byte[] hash(byte[] bytes) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(bytes);

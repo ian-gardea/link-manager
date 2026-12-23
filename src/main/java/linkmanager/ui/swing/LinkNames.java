@@ -11,6 +11,7 @@ import linkmanager.model.target.WebTarget;
 final class LinkNames {
     private LinkNames() {}
 
+    /** Suggest a display label from the target without opening the resource. */
     static String suggest(LinkTarget.Kind kind, String value) {
         if (kind == LinkTarget.Kind.WEB) return Objects.toString(URI.create(WebTarget.address(value)).getHost(), "");
         Path file = Paths.get(value).getFileName();

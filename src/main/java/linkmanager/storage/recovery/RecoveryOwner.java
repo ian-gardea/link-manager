@@ -19,6 +19,7 @@ public final class RecoveryOwner implements RecoveryService.Owner {
         lease = new SessionFileLock(path(program, id), true);
     }
 
+    /** Validate the lease identifier before using it as part of a program-local filename. */
     private static Path path(Path program, String id) throws IOException {
         try {
             if (UUID.fromString(id).toString().equals(id)) {
@@ -100,8 +101,10 @@ public final class RecoveryOwner implements RecoveryService.Owner {
             }
             boolean transfer = false;
             try {
+                // Enumeration happened before the lease was acquired. Recheck the exact candidate under ownership.
                 RecoveryLedger.Image image = ledger.read(candidate);
                 if (image != null) {
+                    // A matching envelope alone cannot establish that the payload is usable session XML.
                     SessionReader.read(new ByteArrayInputStream(image.xml));
                     Claim claim = new Claim(image, acquired);
                     transfer = true;

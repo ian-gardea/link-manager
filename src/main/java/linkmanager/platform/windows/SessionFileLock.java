@@ -17,10 +17,13 @@ import java.util.Arrays;
 public final class SessionFileLock implements AutoCloseable {
     /** A live owner is the only circumstance in which recovery may silently skip a lease. */
     public static final class SharingViolation extends IOException {
+        private static final long serialVersionUID = 2338536414969893744L;
+
         private SharingViolation(String message) {
             super(message);
         }
     }
+    /** Native signatures mirror Win32 widths. Keep handle lifetime and error translation in this adapter. */
     private interface Kernel extends StdCallLibrary {
         Pointer CreateFileW(WString path, int access, int share, Pointer security, int disposition,
                 int flags, Pointer template);
@@ -42,8 +45,10 @@ public final class SessionFileLock implements AutoCloseable {
     private static final int SHARING_VIOLATION = 32;
     /** Test seam for deterministic faults at actual handle I/O boundaries. */
     public interface WriteProbe {
+        /** Observe a named persistence boundary or inject a failure there. */
         void at(String boundary) throws IOException;
 
+        /** Allow tests to simulate a short native write without changing the expected byte count. */
         default int length(int requested) {
             return requested;
         }
@@ -51,6 +56,7 @@ public final class SessionFileLock implements AutoCloseable {
 
     private final Kernel api;
     private final Path path;
+    /** Owned handle shared by reads, verification and writes until close releases the reservation. */
     private Pointer handle;
     private final String identity;
 
@@ -94,10 +100,12 @@ public final class SessionFileLock implements AutoCloseable {
         }
     }
 
+    /** Open the stored path with the requested access, sharing and creation disposition. */
     private Pointer open(int access, int share, int disposition) {
         return api.CreateFileW(new WString(path.toString()), access, share, null, disposition, 0, null);
     }
 
+    /** Recognize both a null pointer and the Windows invalid-handle sentinel. */
     private static boolean invalid(Pointer value) {
         return value == null || Pointer.nativeValue(value) == -1L
                 || (Native.POINTER_SIZE == 4 && Pointer.nativeValue(value) == 0xffffffffL);
@@ -147,6 +155,7 @@ public final class SessionFileLock implements AutoCloseable {
         }
     }
 
+    /** Probe conflicting access explicitly so unsupported sharing semantics fail before mutation. */
     private void verifySharing() throws IOException {
         for (int access : new int[]{READ, WRITE, DELETE}) {
             Pointer probe = open(access, SHARE_ALL, OPEN_EXISTING);
@@ -213,15 +222,18 @@ public final class SessionFileLock implements AutoCloseable {
         if (count.getValue() != data.length) {
             throw new IOException(path + ": incomplete write.");
         }
+        // Discard any tail from a longer previous document before checking the staged body.
         check(api.SetEndOfFile(handle), "Truncate");
         probe.at("body-flush");
         flushAndVerify(incomplete);
+        // Restore the XML opening byte only after the entire marked body has survived a flush and reread.
         writeFirstByte(data[0]);
         probe.at("flush");
         flushAndVerify(data);
         probe.at("verified");
     }
 
+    /** Replace the marker at offset zero without disturbing the document body. */
     private void writeFirstByte(byte value) throws IOException {
         check(api.SetFilePointerEx(handle, 0, null, 0), "Seek to XML prefix");
         IntByReference count = new IntByReference();
@@ -255,12 +267,14 @@ public final class SessionFileLock implements AutoCloseable {
                 "Publish rollback record " + to);
     }
 
+    /** Translate a failed native operation before another call can overwrite its error code. */
     private void check(boolean success, String action) throws IOException {
         if (!success) {
             throw error(action, Native.getLastError());
         }
     }
 
+    /** Attach the operation and path to a Windows error for the caller. */
     private IOException error(String action, int code) {
         String reason = code == SHARING_VIOLATION ? "Close other programs using the session."
                 : code == 5 ? "Access denied. Check permissions." : "Check the path and storage availability.";

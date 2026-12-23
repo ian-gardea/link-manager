@@ -15,6 +15,7 @@ import linkmanager.application.port.WindowLayout;
 
 /** Run with assertions enabled. Uses only disposable program directories. */
 public final class DiagnosticsCheck {
+    /** Check preference fallbacks, logging thresholds and rotation in isolated directories. */
     public static void main(String[] args) throws Exception {
         Path program = Files.createTempDirectory("phase9-");
         Path ini = program.resolve("link-manager.ini");
@@ -99,6 +100,7 @@ public final class DiagnosticsCheck {
         System.out.println("Passed INI, filtering, privacy, failure, rotation and active log retention");
     }
 
+    /** Enumerate log files so retention can be checked independently of the active writer. */
     private static List<Path> logs(Path dir) throws IOException {
         if (!Files.isDirectory(dir.resolve("logs"))) return Collections.emptyList();
         try (java.util.stream.Stream<Path> stream = Files.list(dir.resolve("logs"))) {

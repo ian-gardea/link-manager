@@ -13,6 +13,8 @@ import linkmanager.application.port.LogSettings.Level;
 
 /** EDT-only draft. The owner performs the actual Open and preference commit on a worker. */
 final class SettingsDialog extends JDialog {
+    private static final long serialVersionUID = 8545430556968768611L;
+
     private final JComboBox<Appearance.Theme> theme = new JComboBox<>(Appearance.Theme.values());
     private final JComboBox<String> fontSize = new JComboBox<>();
     private final JTextField session = new JTextField(34);
@@ -108,6 +110,7 @@ final class SettingsDialog extends JDialog {
 
     private Path currentSession;
 
+    /** Stage a session choice for Apply without switching the active editor. */
     private void select(Path path) {
         selected = path;
         session.setText(path.toString());
@@ -115,6 +118,7 @@ final class SettingsDialog extends JDialog {
         session.setCaretPosition(0);
     }
 
+    /** Build a numeric editor for positive logging limits. */
     private static JSpinner number() {
         JSpinner spinner = new JSpinner(new SpinnerNumberModel(5, 1, Integer.MAX_VALUE, 1));
         JFormattedTextField field = ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField();
@@ -132,6 +136,7 @@ final class SettingsDialog extends JDialog {
         setLocationRelativeTo(owner);
     }
 
+    /** Populate the appearance and logging controls from one set of preferences. */
     private void values(LogSettings value, Appearance style) {
         theme.setSelectedItem(style.theme);
         fontSize.setSelectedIndex(style.points == 0 ? 0 : style.points - Appearance.MIN + 1);
@@ -161,6 +166,7 @@ final class SettingsDialog extends JDialog {
         return panel;
     }
 
+    /** Validate pending numeric text before handing one consistent request to the owner. */
     private void apply(boolean close) {
         try {
             size.commitEdit();
@@ -179,12 +185,14 @@ final class SettingsDialog extends JDialog {
         }
     }
 
+    /** Prevent overlapping requests while the current operation is running. */
     private void working(boolean active) {
         setDefaultCloseOperation(active ? DO_NOTHING_ON_CLOSE : DISPOSE_ON_CLOSE);
         enableTree(getContentPane(), !active);
         status.setText(active ? "Working…" : " ");
     }
 
+    /** Update nested controls as well as their containers. */
     private static void enableTree(Component control, boolean enabled) {
         control.setEnabled(enabled);
         if (control instanceof Container) {
@@ -192,6 +200,7 @@ final class SettingsDialog extends JDialog {
         }
     }
 
+    /** Run filesystem work away from the event thread and present its result on Swing. */
     private void task(Callable<Path> operation) {
         working(true);
         new SwingWorker<Path, Void>() {
@@ -209,6 +218,7 @@ final class SettingsDialog extends JDialog {
         }.execute();
     }
 
+    /** Reconcile the active path after the worker returns and keep failures visible for correction. */
     void completed(Path active, boolean close, Throwable failure) {
         currentSession = active;
         select(active);
@@ -220,6 +230,7 @@ final class SettingsDialog extends JDialog {
         }
     }
 
+    /** Mark the submitted preferences as applied for subsequent edits. */
     void applied() {
         reset = all = false;
         status.setText("Settings applied.");

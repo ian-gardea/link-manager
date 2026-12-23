@@ -34,6 +34,7 @@ public final class FileMenuCheck {
         throw new AssertionError("Window did not finish the command");
     }
 
+    /** Activate a file menu entry and drive its picker toward the requested path. */
     private void select(int index, Path path) throws Exception {
         DialogCheck.drive(index == 0 ? "Save New Session As" : "Open Existing File", path, false, () -> {
             SwingUtilities.invokeAndWait(() -> {
@@ -45,6 +46,7 @@ public final class FileMenuCheck {
         });
     }
 
+    /** Verify the displayed window follows successful file changes and survives cancellation. */
     private void exercise(Path program) throws Exception {
         Path local = program.resolve("session.xml");
         Path fresh = program.resolve("fresh \u2603.xml");
@@ -88,6 +90,7 @@ public final class FileMenuCheck {
         }
     }
 
+    /** Create an isolated program directory for the menu and picker interactions. */
     public static void main(String[] args) throws Exception {
         new FileMenuCheck().exercise(Files.createTempDirectory("file menu "));
         System.out.println("File menu passed");

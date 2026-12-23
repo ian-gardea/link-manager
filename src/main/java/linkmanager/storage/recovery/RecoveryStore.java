@@ -20,16 +20,19 @@ public final class RecoveryStore implements RecoveryService {
     private final Path program;
     private final RecoveryLedger ledger;
 
+    /** Use the same portable directory for owner leases and the recovery ledger. */
     public RecoveryStore(Path program) {
         this.program = program;
         ledger = new RecoveryLedger(program);
     }
 
+    /** Reserve a new live-owner token before accepting edits. */
     @Override
     public Owner acquire() throws IOException {
         return new RecoveryOwner(program);
     }
 
+    /** Adapt the claimed image to the application interface while retaining the native lease. */
     @Override
     public Claim claimNext() throws IOException {
         RecoveryOwner.Claim claim = RecoveryOwner.claimNext(program);

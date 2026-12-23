@@ -13,6 +13,7 @@ public final class TargetLauncherCheck {
         com.sun.jna.WString GetCommandLineW();
     }
 
+    /** Run as the argument recorder when invoked by the test, otherwise coordinate native launch trials. */
     public static void main(String[] args) throws Exception {
         if (args.length > 0) {
             String line = com.sun.jna.Native.load("kernel32", Kernel.class).GetCommandLineW().toString();

@@ -33,6 +33,7 @@ public final class SessionValidator {
         return link;
     }
 
+    /** Check target syntax without launching it. Invalid addresses or paths raise IllegalArgumentException. */
     public static void validateTarget(LinkTarget value) {
         String target = name(value.value);
         switch (value.kind) {

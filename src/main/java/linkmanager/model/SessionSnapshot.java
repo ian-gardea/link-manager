@@ -6,6 +6,7 @@ import java.util.List;
 
 /** Immutable session contents in saved order, shared across revisions and history entries. */
 public final class SessionSnapshot {
+    /** Ordered tab content used by history and baseline comparisons across revisions. */
     public final List<Tab> tabs;
 
     /** Freeze the tab sequence. Tab, section and link values are already immutable. */

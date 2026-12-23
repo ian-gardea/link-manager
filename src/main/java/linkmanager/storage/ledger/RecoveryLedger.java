@@ -112,6 +112,7 @@ public final class RecoveryLedger {
         return ledger.exists() ? ledger.execute(this::pendingPath) : null;
     }
 
+    /** Read the outstanding startup selection within the caller's transaction. */
     private Path pendingPath(Connection db) throws SQLException, IOException {
         try (Statement sql = db.createStatement(); ResultSet row = sql.executeQuery("SELECT path FROM startup_patch")) {
             if (!row.next()) {
@@ -149,6 +150,7 @@ public final class RecoveryLedger {
         }
     }
 
+    /** Remove this generation's capture while retaining its revision tracking. */
     private static void remove(Connection db, String generation) throws SQLException {
         try (PreparedStatement delete = db.prepareStatement("DELETE FROM captures WHERE generation=?")) {
             delete.setString(1, generation);
@@ -194,6 +196,9 @@ public final class RecoveryLedger {
         return ledger.execute(db -> publish(db, generation, revision, image, digest, content));
     }
 
+    /**
+     * Replace the capture atomically. A missing generation rejects the worker, while superseded revisions need no retry.
+     */
     private static boolean publish(Connection db, String generation, long revision, byte[] image,
             byte[] digest, byte[] content) throws SQLException {
         boolean clean;
@@ -206,6 +211,7 @@ public final class RecoveryLedger {
                 if (!row.next()) {
                     return false;
                 }
+                // A slow worker must never replace a newer capture or resurrect a revision already saved.
                 if (revision <= row.getLong(1) || revision < row.getLong(2)) {
                     return true;
                 }
@@ -216,6 +222,7 @@ public final class RecoveryLedger {
                 identity = row.getString(7);
             }
         }
+        // Advance the watermark even for a clean image, which may leave no capture row.
         try (PreparedStatement update = db.prepareStatement("UPDATE generations SET seen=? WHERE generation=?")) {
             update.setLong(1, revision);
             update.setString(2, generation);
@@ -245,6 +252,7 @@ public final class RecoveryLedger {
         return true;
     }
 
+    /** Check whether an in-flight save could move the baseline behind this revision. */
     private static boolean savingEarlierRevision(Connection db, String generation, long revision)
             throws SQLException {
         try (PreparedStatement query = db.prepareStatement(

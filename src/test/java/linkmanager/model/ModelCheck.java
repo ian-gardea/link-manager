@@ -6,6 +6,7 @@ import static linkmanager.model.SessionFixtures.link;
 
 /** Exercise typed values and stable projections without Swing or persistence. */
 public final class ModelCheck {
+    /** Verify typed targets and stable display ordering directly on model values. */
     public static void main(String[] args) {
         Link lower = link("lower","same");
         Link upper = link("upper","SAME");

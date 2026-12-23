@@ -24,6 +24,7 @@ public final class EditingCheck {
     private static final ApplicationTarget EXPECTED = new ApplicationTarget("C:\\Program Files\\Tool.exe",
             Arrays.asList("--open", "two words", ""), null);
 
+    /** Exercise command pasting with both confirmation and cancellation against an existing link. */
     private static void pastedCommand(MainWindow frame, Link original, boolean command, boolean cancel) {
         SwingUtilities.invokeLater(() -> {
             for (java.awt.Window window : frame.getOwnedWindows()) {
@@ -68,6 +69,7 @@ public final class EditingCheck {
         else assert result.target.equals(EXPECTED);
     }
 
+    /** Replace application text and check how the editor handles arguments and type inference. */
     private static void replaceApplication(MainWindow frame, Link original, String replacement,
             LinkTarget.Kind expected, boolean cancel) {
         SwingUtilities.invokeLater(() -> {
@@ -117,6 +119,7 @@ public final class EditingCheck {
         assert ((ApplicationTarget) original.target).arguments.equals(Arrays.asList("old", "args"));
     }
 
+    /** Use a temporary directory tree to distinguish immediate files from nested entries. */
     private static void folderDrop(Path root) throws Exception {
         Path folder = Files.createDirectory(root.resolve("source"));
         assert SessionTransferHandler.enumerate(folder).isEmpty();
@@ -147,6 +150,7 @@ public final class EditingCheck {
         return null;
     }
 
+    /** Check when automatic labels follow input and when manual names take precedence. */
     private static void suggestedName(MainWindow frame) {
         SwingUtilities.invokeLater(() -> {
             for (java.awt.Window window : frame.getOwnedWindows()) {
@@ -181,6 +185,7 @@ public final class EditingCheck {
         assert added.name.equals("My shortcut") && added.target.value.equals("D:\\Different.exe");
     }
 
+    /** Exercise typed and pasted addresses through the actual dialog listeners. */
     private static void enterWebAddress(MainWindow frame, Link original, String address, boolean paste) {
         SwingUtilities.invokeLater(() -> {
             for (java.awt.Window window : frame.getOwnedWindows()) {
@@ -210,6 +215,7 @@ public final class EditingCheck {
         assert result.name.equals(original == null ? "www.example.org" : original.name);
     }
 
+    /** Check which target conversions are offered for the supplied entry. */
     private static void targetChoices(MainWindow frame, Link original) {
         String initialType = original == null ? "PATH" : original.target.kind.name();
         String path = "C:\\Program Files\\Example\\Example.txt";
@@ -275,6 +281,7 @@ public final class EditingCheck {
         assert checked[0] && result == null;
     }
 
+    /** Simulate a rename gesture and check the editor against the original selection. */
     private static void fastRename(MainWindow frame, SessionEditor editor, JComponent source,
             int x, int y, boolean cancel) {
         boolean tab = source instanceof JTabbedPane;
@@ -652,6 +659,7 @@ public final class EditingCheck {
         System.out.println("Swing commands passed");
     }
 
+    /** Exercise deletion through focused components so accelerator routing is covered. */
     private static void deleteShortcut(MainWindow frame, SessionEditor editor, JTabbedPane tabs) {
         List<Tab> original = editor.tabs();
         List<Section> sections = original.get(0).sections;
@@ -691,10 +699,12 @@ public final class EditingCheck {
         assert editor.tabs().equals(original) && !editor.hasPendingChanges();
     }
 
+    /** Send the normal Delete action and script the expected confirmation response. */
     private static void pressDelete(MainWindow frame, JComponent component, String prompt, int response) {
         pressDelete(frame, component, "DELETE", prompt, response);
     }
 
+    /** Drive the requested binding and respond only to the expected prompt. */
     private static void pressDelete(MainWindow frame, JComponent component, String shortcut, String prompt, int response) {
         boolean[] confirmed = {false};
         SwingUtilities.invokeLater(() -> {
@@ -710,6 +720,7 @@ public final class EditingCheck {
         assert confirmed[0];
     }
 
+    /** Toggle one row using a synthetic modified click local to the test list. */
     private static void ctrlClickRow(JList<?> list, int index) {
         int y = list.getCellBounds(index, index).y + 2;
         for (int id : new int[]{MouseEvent.MOUSE_PRESSED, MouseEvent.MOUSE_RELEASED, MouseEvent.MOUSE_CLICKED}) {
@@ -720,6 +731,7 @@ public final class EditingCheck {
         }
     }
 
+    /** Convert a monotonic start time to elapsed milliseconds for the trial report. */
     private static long elapsed(long start) {
         return (System.nanoTime() - start) / 1000000;
     }
@@ -897,6 +909,7 @@ public final class EditingCheck {
                 change,sort,insert,rename,move,boundary,undo,all);
     }
 
+    /** Find a nested control by type without relying on component order at a fixed depth. */
     private static <T extends java.awt.Component> T child(java.awt.Container root, Class<T> type) {
         for (java.awt.Component component : root.getComponents()) {
             if (type.isInstance(component)) return type.cast(component);
@@ -941,6 +954,7 @@ public final class EditingCheck {
         return (times[1] - times[0]) / 1000000;
     }
 
+    /** Reopen the window to verify persisted layout independently of the original Swing controls. */
     private static void layoutRestart(Path root, SessionManager manager) throws Exception {
         Path ini = root.resolve("link-manager.ini");
         Files.write(ini, Arrays.asList("[session]", "startup=" + manager.path(), "; keep this",
@@ -1009,6 +1023,7 @@ public final class EditingCheck {
         });
     }
 
+    /** Build disposable sessions and run interaction, layout and timing checks with assertions enabled. */
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("editing trials ");
         folderDrop(root);

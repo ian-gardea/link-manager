@@ -98,6 +98,7 @@ public final class StartupSettings {
         publish(program, ini, lines);
     }
 
+    /** Read existing INI lines so edits can preserve unrelated configuration. */
     private static List<String> readLines(Path ini) throws IOException {
         try {
             return Files.readAllLines(ini, StandardCharsets.UTF_8);
@@ -121,6 +122,7 @@ public final class StartupSettings {
         });
     }
 
+    /** Collect the requested group's values for independent validation. */
     private static Map<String, String> section(Path program, String group) throws IOException {
         Map<String, String> values = new LinkedHashMap<>();
         boolean active = false;
@@ -168,6 +170,7 @@ public final class StartupSettings {
                 positive(values, "maxfiles", warning));
     }
 
+    /** Read a positive logging limit and report invalid external values through the warning sink. */
     private static int positive(Map<String, String> values, String key, java.util.function.Consumer<String> warning) {
         int value = coordinate(values.getOrDefault(key, "5"));
         if (value > 0) return value;
@@ -184,6 +187,7 @@ public final class StartupSettings {
         return patch;
     }
 
+    /** Decode saved column and window preferences with fallbacks for unusable dimensions. */
     public static WindowLayout layout(Path program) throws IOException {
         Map<String, String> values = new LinkedHashMap<>();
         Map<String, String> window = new LinkedHashMap<>();
@@ -208,6 +212,7 @@ public final class StartupSettings {
                 width(window.get("divider"), 0, -1), Boolean.parseBoolean(window.get("maximized")));
     }
 
+    /** Parse a screen coordinate, allowing negative positions on secondary monitors. */
     private static int coordinate(String value) {
         try {
             return Integer.parseInt(value);
@@ -216,6 +221,7 @@ public final class StartupSettings {
         }
     }
 
+    /** Apply the column minimum and fall back when the stored width is unusable. */
     private static int width(String value, int minimum, int fallback) {
         try {
             int pixels = Integer.parseInt(value);
@@ -225,6 +231,7 @@ public final class StartupSettings {
         }
     }
 
+    /** Publish changed layout fields through the shared preferences writer. */
     public static void saveLayout(Path program, WindowLayout before, WindowLayout after) throws IOException {
         savePreferences(program, LogSettings.DEFAULT, LogSettings.DEFAULT, before, after);
     }
@@ -291,6 +298,7 @@ public final class StartupSettings {
         }
     }
 
+    /** Apply a group patch to the current lines while retaining unrelated keys and comments. */
     private static void merge(Path ini, List<String> lines, String group, Map<String, String> patch) throws IOException {
         int section = -1;
         Map<String, Integer> keys = new LinkedHashMap<>();
@@ -323,6 +331,7 @@ public final class StartupSettings {
         lines.addAll(section + 1, additions);
     }
 
+    /** Force a sibling temporary file before atomic replacement. Clean up staging even on failure. */
     private static void publish(Path program, Path ini, List<String> lines) throws IOException {
         Path stage = Files.createTempFile(program, "settings-", ".tmp");
         try {

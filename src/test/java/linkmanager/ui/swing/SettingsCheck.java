@@ -19,6 +19,7 @@ public final class SettingsCheck {
     private static SettingsDialog dialog;
     private static volatile Path choice;
 
+    /** Apply preferences through the dialog and inspect their effects on the window and portable files. */
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("settings-ui");
         Path original = Files.write(root.resolve("session.xml"), DefaultSessionFactory.contents());
@@ -112,10 +113,12 @@ public final class SettingsCheck {
         }
     }
 
+    /** Read the displayed session path for comparison with the active fixture. */
     private static String path() {
         return find(dialog, JTextField.class, null).getText();
     }
 
+    /** Click the expected button, returning false while the dialog has disabled it. */
     private static boolean click(String name) {
         JButton button = find(dialog, JButton.class, name);
         if (!button.isEnabled()) return false;
@@ -123,6 +126,7 @@ public final class SettingsCheck {
         return true;
     }
 
+    /** Search nested controls by type and name to avoid dependence on dialog coordinates. */
     private static <T> T find(Component node, Class<T> type, String name) {
         if (type.isInstance(node) && (name == null || name.equals(((JButton) node).getText()))) return type.cast(node);
         if (node instanceof Container) {
@@ -134,6 +138,7 @@ public final class SettingsCheck {
         return null;
     }
 
+    /** Poll with a deadline so a missing UI transition fails the check instead of hanging it. */
     private static void await(Callable<Boolean> condition) throws Exception {
         for (int i = 0; i < 250; i++) {
             FutureTask<Boolean> check = new FutureTask<>(condition);

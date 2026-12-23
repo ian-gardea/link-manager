@@ -19,6 +19,7 @@ import linkmanager.storage.xml.SessionReader;
 
 /** Standalone regression check. Run with java -ea using the main and test classes. */
 public final class LinkOrderCheck {
+    /** Exercise list moves against stored section order and verify persisted edits after reopening. */
     public static void main(String[] args) throws Exception {
         Path program = Files.createTempDirectory("link-order");
         Path file = program.resolve("order.xml");

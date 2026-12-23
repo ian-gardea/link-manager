@@ -5,6 +5,7 @@ import java.util.Objects;
 
 /** Literal persisted payload. Kind order defines the stable type sort used by the editor. */
 public abstract class LinkTarget {
+    /** Dispatch categories distinguish shell resources, web addresses, executables and explicit command text. */
     public enum Kind { PATH, WEB, APP, CMD }
 
     /** Suggest a kind for new input only. Shell commands require explicit selection. */
@@ -17,6 +18,7 @@ public abstract class LinkTarget {
     public final Kind kind;
     public final String value;
 
+    /** Retain the original target text for editing and persistence. */
     LinkTarget(Kind kind, String value) {
         this.kind = kind;
         this.value = Objects.requireNonNull(value);

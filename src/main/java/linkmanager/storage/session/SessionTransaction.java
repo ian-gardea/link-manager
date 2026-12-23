@@ -120,6 +120,7 @@ final class SessionTransaction {
     private void write(Entry prepared) throws IOException {
         pending = prepared.id;
         try {
+            // 1. Bind this handle's identity to the durable transaction before touching session bytes.
             Files.write(guard, prepared.id.getBytes(StandardCharsets.US_ASCII),
                     StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE, StandardOpenOption.SYNC);
             Entry persisted = checked();
@@ -127,6 +128,7 @@ final class SessionTransaction {
                 throw problem("Cannot verify prepared transaction.");
             }
             probe.at("prepared");
+            // 2. Verify the complete image and recheck the selected name before committing Save As.
             file.writeVerified(persisted.after, probe);
             probe.at("before-commit");
             if (persisted.destination() && !file.matches("default".equals(persisted.path)
@@ -220,6 +222,7 @@ final class SessionTransaction {
             probe.at("restored");
             entry = ledger.transition(entry, file.identity(), State.ABORTED, startup);
         }
+        // Clear the marker first. A crash in between leaves a ledger decision that can be replayed.
         Files.deleteIfExists(guard);
         ledger.forget(entry);
         pending = null;
@@ -238,6 +241,7 @@ final class SessionTransaction {
                     && Arrays.equals(Arrays.copyOfRange(actual, 1, actual.length),
                             Arrays.copyOfRange(entry.after, 1, actual.length));
         }
+        // Restore the displaced first byte in memory so the prefix check can compare both images.
         byte[] body = actual.clone();
         body[0] = entry.before[0];
         return RollbackJournal.consistent(body, entry.before, entry.after);
@@ -265,6 +269,8 @@ final class SessionTransaction {
 
     /** The previously absent destination was restored to absence and its record checkpointed. */
     static final class Removed extends IOException {
+        private static final long serialVersionUID = -6046120237369617213L;
+
         Removed(String reason) {
             super(reason);
         }

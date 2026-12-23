@@ -10,9 +10,12 @@ import javax.swing.*;
 
 /** Owns the session window's Help commands and its single modeless guide. Use on the EDT. */
 final class HelpMenu extends JMenu {
+    private static final long serialVersionUID = -5673151543843652940L;
+
     private static final String PROJECT = "https://github.com/ian-gardea/link-manager";
     private static final String VERSION = resource("/version.txt");
     private final JFrame owner;
+    /** Keep a reference so repeated requests can bring the existing instructions window forward. */
     private JDialog instructions;
 
     HelpMenu(JFrame owner) {
@@ -93,6 +96,7 @@ final class HelpMenu extends JMenu {
         topics.requestFocusInWindow();
     }
 
+    /** Present the bundled version and license information with the project's address. */
     private void showAbout() {
         JPanel info = new JPanel(new GridLayout(0, 1, 0, 4));
         info.setBorder(BorderFactory.createEmptyBorder(12, 22, 4, 22));

@@ -29,6 +29,7 @@ public final class WindowsCommandLine {
         return new PathTarget(text);
     }
 
+    /** Render an executable and literal arguments for editing, preserving empty values and quote boundaries. */
     public static String format(String executable, List<String> arguments) {
         StringBuilder line = new StringBuilder(quote(executable));
         for (String argument : arguments) line.append(' ').append(quote(argument));
@@ -44,11 +45,13 @@ public final class WindowsCommandLine {
                 slashes++;
                 continue;
             }
+            // Double each literal backslash and add one escape for the embedded quote.
             if (c == '"') slashes = slashes * 2 + 1;
             while (slashes-- > 0) text.append('\\');
             slashes = 0;
             text.append(c);
         }
+        // A trailing backslash must survive without escaping the closing delimiter.
         for (int i = 0; i < 2 * slashes; i++) text.append('\\');
         return text.append('"').toString();
     }
@@ -65,6 +68,7 @@ public final class WindowsCommandLine {
         }
         StringBuilder word = new StringBuilder();
         boolean quoted = false;
+        // Empty quotes start a real argument even when the buffer has no characters.
         boolean started = false;
         while (index < line.length()) {
             char c = line.charAt(index++);

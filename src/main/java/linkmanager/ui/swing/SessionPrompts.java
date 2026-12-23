@@ -24,6 +24,7 @@ public final class SessionPrompts implements SessionStartup.Prompts {
         this(parent, directory, files, Diagnostics.NONE);
     }
 
+    /** Associate prompts with their owner, initial directory, native picker and diagnostic sink. */
     public SessionPrompts(java.awt.Window parent, Path directory, FileDialogs files, Diagnostics log) {
         this.log = log;
         this.parent = parent;
@@ -71,6 +72,7 @@ public final class SessionPrompts implements SessionStartup.Prompts {
         return replace("This is the currently active session. Replace all its saved contents?", selected);
     }
 
+    /** Ask for explicit replacement permission with the destination visible. */
     private boolean replace(String question, Path selected) {
         return onSwing(() -> JOptionPane.showOptionDialog(parent,
                 question + "\n" + selected + "\nThis cannot be undone.",

@@ -11,6 +11,7 @@ import linkmanager.application.port.Appearance;
 public final class AppearanceStyle {
     private AppearanceStyle() {}
 
+    /** Apply theme colors and font defaults before Swing constructs or refreshes component trees. */
     public static void install(Appearance value) {
         try {
             // A fresh defaults table also removes the previous custom font sizes.

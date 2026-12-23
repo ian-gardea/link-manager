@@ -73,6 +73,7 @@ public final class BatchLauncher implements AutoCloseable {
         }
     }
 
+    /** Marshal a message to the UI and suppress it if its session was replaced in transit. */
     private void report(Session session, String message) {
         post.accept(() -> {
             if (session == current) events.publish(message);
@@ -95,6 +96,7 @@ public final class BatchLauncher implements AutoCloseable {
                 String prefix = "[" + (i + 1) + "/" + links.size() + "] ";
                 Attempt token = new Attempt();
                 String skip = skips.get(link.entryKey);
+                // Check again at dispatch time because an earlier queued batch may now own this entry.
                 if (skip == null) {
                     Attempt prior = session.active.putIfAbsent(link.entryKey, token);
                     if (prior != null) skip = prior.state;
@@ -110,6 +112,7 @@ public final class BatchLauncher implements AutoCloseable {
                 try {
                     CompletionStage<?> completion;
                     if (command) {
+                        // Open a console only for a command that survived both exclusion checks.
                         if (console == null) console = platform.console();
                         completion = console.submit(link.name, (CommandTarget) link.target);
                     } else {
@@ -124,6 +127,7 @@ public final class BatchLauncher implements AutoCloseable {
                         session.active.remove(link.entryKey, token);
                     } else {
                         completion.whenComplete((code, error) -> {
+                            // Only this launch can free its slot. A late completion must leave a newer launch alone.
                             if (!session.active.remove(link.entryKey, token)) return;
                             String result = error != null ? (command ? " interrupted. Command console closed or unavailable."
                                     : " status unavailable.") : " has exited.";

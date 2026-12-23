@@ -92,6 +92,7 @@ public final class SessionReader {
         return Collections.unmodifiableList(tabs);
     }
 
+    /** Reject duplicate identifiers before ambiguous entries can reach the editor. */
     private static void unique(Element element, java.util.Set<String> ids) throws IOException {
         String id = element.getAttribute("id");
         if (!id.isEmpty() && !ids.add(id)) {
@@ -99,6 +100,7 @@ public final class SessionReader {
         }
     }
 
+    /** Check direct child elements against the allowed vocabulary for this parent. */
     static void requireChildren(Element parent, String... allowed) throws IOException {
         for (Node node = parent.getFirstChild(); node != null; node = node.getNextSibling()) {
             if (node instanceof Element && !java.util.Arrays.asList(allowed).contains(node.getNodeName())) {

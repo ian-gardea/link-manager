@@ -294,6 +294,7 @@ public final class SaveLedger {
         });
     }
 
+    /** Require a single affected row so a lost or ambiguous state transition cannot silently succeed. */
     private static void requireOne(PreparedStatement operation) throws SQLException {
         if (operation.executeUpdate() != 1) {
             throw new SQLException("Transaction changed or missing. Preserve the ledger.");
@@ -309,6 +310,7 @@ public final class SaveLedger {
         return hash(fields.getBytes(java.nio.charset.StandardCharsets.UTF_8));
     }
 
+    /** Compute the digest used when checking stored transaction images. */
     static byte[] hash(byte[] data) {
         try {
             return data == null ? null : MessageDigest.getInstance("SHA-256").digest(data);

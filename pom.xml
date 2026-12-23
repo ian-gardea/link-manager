@@ -15,11 +15,13 @@
     </properties>
 
     <dependencies>
+        <!-- The portable database holds save decisions and recovery images across restarts. -->
         <dependency>
             <groupId>org.xerial</groupId>
             <artifactId>sqlite-jdbc</artifactId>
             <version>3.49.1.0</version>
         </dependency>
+        <!-- Native Windows file reservations, dialogs and process handles use JNA. -->
         <dependency>
             <groupId>net.java.dev.jna</groupId>
             <artifactId>jna</artifactId>
@@ -32,10 +34,12 @@
             <resource>
                 <directory>src/main/resources</directory>
             </resource>
+            <!-- Expand the About version only. Preserve the INI template and offline HTML verbatim. -->
             <resource>
                 <directory>src/main/filtered</directory>
                 <filtering>true</filtering>
             </resource>
+            <!-- About reads the repository license from the classpath, including offline. -->
             <resource>
                 <directory>${project.basedir}</directory>
                 <includes><include>LICENSE</include></includes>

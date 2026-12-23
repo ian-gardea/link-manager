@@ -7,7 +7,9 @@ import java.util.Objects;
 
 /** Executable with ordered literal arguments and a nullable working directory. */
 public final class ApplicationTarget extends LinkTarget {
+    /** Literal argument boundaries survive editing, serialization and process creation. */
     public final List<String> arguments;
+    /** Optional process directory, independent of the executable's location. */
     public final String workingDirectory;
 
     /** Snapshot argument boundaries, including empty arguments. */

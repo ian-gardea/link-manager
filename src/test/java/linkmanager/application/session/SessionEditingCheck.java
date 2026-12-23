@@ -22,6 +22,7 @@ public final class SessionEditingCheck {
         new SessionEditingCheck(verify).exercise(batch);
     }
 
+    /** Run the editing scenarios independently of file persistence. */
     public static void main(String[] args) throws Exception {
         run(tabs -> { }, Arrays.asList(link("a", "first"), link("b", "second")));
         System.out.println("Session editing passed");
@@ -45,6 +46,7 @@ public final class SessionEditingCheck {
         assert editor.tabs().equals(before.tabs) && !editor.hasPendingChanges() && !editor.canUndo();
     }
 
+    /** Exercise batch changes, history and stale commands against the shared model fixture. */
     private void exercise(List<Link> batch) throws Exception {
         SessionEditor e = new SessionEditor(fixture(2,3), (a,b,c) -> {});
         List<Section> sections = e.tabs().get(0).sections;

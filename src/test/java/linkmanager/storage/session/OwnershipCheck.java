@@ -26,6 +26,7 @@ public final class OwnershipCheck {
         void run() throws IOException;
     }
 
+    /** Require a conflicting access attempt to fail instead of silently sharing the file. */
     private static void denied(Attempt attempt) throws IOException {
         try {
             attempt.run();
@@ -77,12 +78,14 @@ public final class OwnershipCheck {
         }
     }
 
+    /** Keep the child alive while the parent probes ownership. */
     private static void pause() throws IOException {
         System.out.println("ready");
         System.out.flush();
         System.in.read();
     }
 
+    /** Compare access through the original name, an alias and an unrelated file across JVMs. */
     private static void processes(Path program, Path file, Path alias, Path other) throws Exception {
         for (String mode : new String[]{"normal", "partial", "complete"}) {
             System.out.println(mode);
@@ -182,6 +185,7 @@ public final class OwnershipCheck {
         public void error(String message) { throw new AssertionError(message); }
     }
 
+    /** Test startup choices while another owner holds a session. */
     private static void startup(Path program, Path file, Path other) throws Exception {
         Path ini = program.resolve("link-manager.ini");
         Files.deleteIfExists(ini);
@@ -226,6 +230,7 @@ public final class OwnershipCheck {
         }
     }
 
+    /** Dispatch child roles or coordinate the ownership trials from the parent JVM. */
     public static void main(String[] args) throws Exception {
         if (!OwnershipCheck.class.desiredAssertionStatus()) {
             throw new AssertionError("Run with -ea");

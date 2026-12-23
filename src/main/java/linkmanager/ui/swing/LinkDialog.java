@@ -19,13 +19,16 @@ final class LinkDialog {
     private final JComboBox<String> type = new JComboBox<>(new String[]{"PATH","WEB","APP","CMD"});
     private final DefaultListModel<String> arguments = new DefaultListModel<>();
     private final JList<String> list = new JList<>(arguments);
+    /** Distinguish an intentional command choice from a type inferred while typing. */
     private boolean explicitCommand;
     private String currentType;
+    /** Suppress recursive change handling during programmatic field updates. */
     private boolean updating;
     private boolean browsing;
     private boolean suggestName;
     private boolean settingName;
 
+    /** Route insertions, removals and attribute changes through one update callback. */
     private static void onChange(JTextComponent field, Runnable action) {
         field.getDocument().addDocumentListener(new DocumentListener() {
             public void insertUpdate(DocumentEvent event) { action.run(); }
@@ -34,6 +37,7 @@ final class LinkDialog {
         });
     }
 
+    /** Derive a label from the executable or address. Incomplete input has no suggestion yet. */
     private String targetName() {
         String value = target.getText().trim();
         if (value.isEmpty()) return "";
@@ -48,6 +52,7 @@ final class LinkDialog {
         }
     }
 
+    /** Update only an automatic label and keep the document listener from treating it as manual input. */
     private void updateName() {
         if (!suggestName) return;
         settingName = true;
@@ -93,6 +98,7 @@ final class LinkDialog {
         }
     }
 
+    /** Reconsider the type while typing without interpreting arbitrary text as a shell command. */
     private void targetChanged() {
         String value = target.getText();
         if (value.trim().isEmpty()) return;
@@ -106,6 +112,7 @@ final class LinkDialog {
         }
     }
 
+    /** Reflect inference in the selector without marking it as an explicit user choice. */
     private void selectInferred(String selected) {
         if (selected.equals(currentType)) return;
         explicitCommand = false;
@@ -141,6 +148,7 @@ final class LinkDialog {
         }
     }
 
+    /** Copy a successful chooser result into the requested field and leave cancellation untouched. */
     private void browse(java.util.function.Consumer<String> field, int mode) {
         JFileChooser chooser = new JFileChooser();
         chooser.setFileSelectionMode(mode);
@@ -155,6 +163,7 @@ final class LinkDialog {
     }
 
 
+    /** Edit one literal argument independently of command-line quoting. */
     private void argument(int index) {
         JTextArea value = new JTextArea(index < 0 ? "" : arguments.get(index), 3, 32);
         if (JOptionPane.showConfirmDialog(target, new JScrollPane(value), "Literal argument (may be empty)",

@@ -40,6 +40,7 @@ public final class BatchLauncherCheck implements TargetLauncher {
         };
     }
 
+    /** Wait for a matching status fragment from asynchronous dispatch. */
     private void expect(String part) throws Exception {
         String message;
         while ((message = events.poll(3, TimeUnit.SECONDS)) != null) {
@@ -49,6 +50,7 @@ public final class BatchLauncherCheck implements TargetLauncher {
         throw new AssertionError(part + " " + calls);
     }
 
+    /** Control completion order explicitly to test exclusions, failures and session changes. */
     private void exercise() throws Exception {
         Link a = new Link("", "Alpha", new ApplicationTarget("app", Collections.emptyList(), null));
         Link b = new Link("", "Beta", a.target);
@@ -105,6 +107,7 @@ public final class BatchLauncherCheck implements TargetLauncher {
         }
     }
 
+    /** Run mixed batches with assertions enabled and no external processes. */
     public static void main(String[] args) throws Exception {
         try (BatchLauncherCheck check = new BatchLauncherCheck()) {
             check.exercise();

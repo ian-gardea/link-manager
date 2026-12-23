@@ -95,6 +95,7 @@ public final class StartupCheck {
         }
     }
 
+    /** Encode a named session so the selected image can be recognized after restart. */
     private static byte[] xml(String name) throws IOException {
         return SessionWriter.encode(Collections.singletonList(new Tab(UUID.randomUUID().toString(), name,
                 false, "CUSTOM", Collections.emptyList())));
@@ -124,6 +125,7 @@ public final class StartupCheck {
         throw new AssertionError("Missed " + mode);
     }
 
+    /** Launch a separate JVM that can halt without running ordinary session cleanup. */
     private static void halt(Path program, Path source, String mode, Path target) throws Exception {
         Process child = new ProcessBuilder(Paths.get(System.getProperty("java.home"), "bin", "java.exe").toString(),
                 "-ea", "-cp", System.getProperty("java.class.path"), StartupCheck.class.getName(),
@@ -144,6 +146,7 @@ public final class StartupCheck {
         return Paths.get(new String(java.util.Base64.getDecoder().decode(value), StandardCharsets.UTF_8));
     }
 
+    /** Drive startup with scripted answers and verify the selected path and loaded content. */
     private static void run(Path program, Script script, Path expected, String name) throws Exception {
         try (SessionManager manager = SessionServices.start(program, script)) {
             if (expected == null) {
@@ -169,6 +172,7 @@ public final class StartupCheck {
         }
     }
 
+    /** Exercise the recovery prompt workflow across retries and subsequent startups. */
     private static void workflow(Path program, Path source, Path target) throws Exception {
         byte[] original = Files.readAllBytes(source);
         Path ini = program.resolve("link-manager.ini");
@@ -209,6 +213,7 @@ public final class StartupCheck {
         System.out.println("Passed contention, cancel, retry, confirmed replacement and restart");
     }
 
+    /** Compare restart outcomes after interruption for existing and newly created destinations. */
     private static void interrupted(Path program, Path source, Path target, String point, boolean existing)
             throws Exception {
         Files.write(source, xml("Original"));
@@ -236,6 +241,7 @@ public final class StartupCheck {
         System.out.println("Passed interruption " + point + " existing=" + existing);
     }
 
+    /** Verify recovery precedes parsing and that declining leads back to the damaged-source workflow. */
     private static void invalid(Path program, Path source, Path target) throws Exception {
         StartupSettings.remember(program, source);
         halt(program, source, "orphan", target);
@@ -255,6 +261,7 @@ public final class StartupCheck {
         System.out.println("Passed recovery before parsing and decline to fallback");
     }
 
+    /** Check conversion consent, skipped entries and preservation of the original legacy bytes. */
     private static void legacy(Path program, Path source, Path target) throws Exception {
         String input = "<Session><Tab ID='0' Name='Startup'>"
                 + "<Link ID='0' Name='Web' Type='http' Target='https://example.org'/>"
@@ -278,6 +285,7 @@ public final class StartupCheck {
         System.out.println("Passed conversion consent, source preservation, mapping and summary");
     }
 
+    /** Exercise compatibility with an interrupted save from the earlier transaction format. */
     private static void phaseTwo(Path program, Path source, Path target) throws Exception {
         Files.write(source, xml("Original"));
         StartupSettings.remember(program, source);
@@ -304,6 +312,7 @@ public final class StartupCheck {
         System.out.println("Passed Phase 2 handoff and empty destination replacement");
     }
 
+    /** Verify which selection becomes effective after startup decisions and retries. */
     private static void selection(Path program, Path source, Path target) throws Exception {
         Path ini = program.resolve("link-manager.ini");
         Files.deleteIfExists(ini);
@@ -344,6 +353,7 @@ public final class StartupCheck {
         System.out.println("Passed portable default, import, locked fallback and same-handle recovery");
     }
 
+    /** Check independent startup decisions with separate source and destination files. */
     private static void independent(Path program, Path source, Path target) throws Exception {
         StartupSettings.remember(program, source);
         halt(program, source, "orphan", target);
@@ -365,6 +375,7 @@ public final class StartupCheck {
         System.out.println("Passed exact consumption with independent orphans");
     }
 
+    /** Dispatch interruption children or run startup scenarios, optionally including hard-link aliases. */
     public static void main(String[] args) throws Exception {
         if (!StartupCheck.class.desiredAssertionStatus()) {
             throw new AssertionError("Run with -ea");

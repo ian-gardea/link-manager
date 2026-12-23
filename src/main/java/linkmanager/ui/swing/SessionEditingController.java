@@ -15,6 +15,7 @@ import linkmanager.model.target.LinkTarget;
 final class SessionEditingController {
     private final JTabbedPane tabs;
     private final SessionEditor editor;
+    /** A modal prompt can return after other events have changed the revision. */
     private final SessionEditor.Revision before;
     private final int index;
     private final Tab tab;
@@ -22,6 +23,7 @@ final class SessionEditingController {
     private final SessionRow row;
     private final List<SessionRow> selection;
 
+    /** Freeze the command context before prompting so subsequent selection changes cannot redirect an edit. */
     SessionEditingController(JTabbedPane tabs, SessionEditor editor, Tab tab, SessionRow row, List<SessionRow> selection) {
         this.tabs = tabs;
         this.editor = editor;
@@ -33,6 +35,7 @@ final class SessionEditingController {
         edits = editor.commands(index);
     }
 
+    /** Require an affirmative choice before proceeding with the displayed operation. */
     private boolean confirm(String message) {
         return JOptionPane.showConfirmDialog(tabs, message, "Confirm deletion",
                 JOptionPane.OK_CANCEL_OPTION) == JOptionPane.OK_OPTION && before == editor.revision();
@@ -98,6 +101,7 @@ final class SessionEditingController {
         else edits.renameSection(row.section, value);
     }
 
+    /** Replace target text while retaining the metadata associated with its current type. */
     void editTarget(String value) {
         if (before != editor.revision() || value.equals(row.targetText)) return;
         LinkTarget old = row.link.target;
@@ -135,10 +139,12 @@ final class SessionEditingController {
         return choices;
     }
 
+    /** Apply a type conversion chosen from the validated alternatives. */
     void editType(LinkTarget candidate) {
         if (before == editor.revision() && candidate.kind != row.link.target.kind) applyTarget(candidate);
     }
 
+    /** Submit the replacement through the captured command context as one history step. */
     private void applyTarget(LinkTarget changed) {
         Link link = row.link;
         ApplicationTarget app = link.target instanceof ApplicationTarget ? (ApplicationTarget) link.target : null;

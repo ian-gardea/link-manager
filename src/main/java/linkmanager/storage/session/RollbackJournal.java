@@ -91,6 +91,7 @@ final class RollbackJournal {
         return true;
     }
 
+    /** Recompute the legacy checksum for comparison with the prepared record. */
     private static byte[] hash(byte[] bytes) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(bytes);

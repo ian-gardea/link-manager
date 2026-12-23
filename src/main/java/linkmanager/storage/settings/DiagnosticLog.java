@@ -23,10 +23,12 @@ public final class DiagnosticLog implements Diagnostics, AutoCloseable {
     private final Consumer<String> warning;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private volatile LogSettings settings;
+    /** Only the logging worker mutates the active channel and rotation state. */
     private FileChannel output;
     private boolean suspended;
     private int sequence;
 
+    /** Configure the portable log destination and a separate warning channel for sink failures. */
     public DiagnosticLog(Path program, LogSettings initial, Consumer<String> warning) {
         folder = program.resolve("logs");
         settings = initial;
@@ -45,6 +47,7 @@ public final class DiagnosticLog implements Diagnostics, AutoCloseable {
         });
     }
 
+    /** Capture event time and filtering settings at submission. The worker handles formatting and disk access. */
     @Override public synchronized void log(Level level, String component, String event, Throwable failure) {
         LogSettings config = settings;
         if (worker.isShutdown() || level == Level.OFF || level.ordinal() > config.level.ordinal()) return;
@@ -54,6 +57,7 @@ public final class DiagnosticLog implements Diagnostics, AutoCloseable {
             try {
                 String prefix = STAMP.format(time) + " [" + level + "] " + component + " - ";
                 StringBuilder text = new StringBuilder(event);
+                // Exception messages can contain target data. Retain the category and optional stack frames only.
                 if (failure != null) {
                     text.append(" category=").append(failure.getClass().getSimpleName());
                     if (config.level == Level.DEBUG) {
@@ -73,6 +77,7 @@ public final class DiagnosticLog implements Diagnostics, AutoCloseable {
         });
     }
 
+    /** Pause output after a sink failure and report the problem outside the failed log. */
     private void suspend() {
         if (!suspended) {
             suspended = true;
@@ -80,6 +85,7 @@ public final class DiagnosticLog implements Diagnostics, AutoCloseable {
         }
     }
 
+    /** Release the active channel before rotation or shutdown. */
     private void release() {
         try {
             if (output != null) output.close();
@@ -116,6 +122,7 @@ public final class DiagnosticLog implements Diagnostics, AutoCloseable {
         }
     }
 
+    /** Enforce the retention limit while protecting files held by other instances. */
     private void prune(int limit) throws IOException {
         List<Path> files = new ArrayList<>();
         try (DirectoryStream<Path> entries = Files.newDirectoryStream(folder, "link-manager-*.log")) {
@@ -146,6 +153,7 @@ public final class DiagnosticLog implements Diagnostics, AutoCloseable {
         worker.shutdown();
     }
 
+    /** Let integration checks wait for queued disk work after shutdown. */
     boolean drained() throws InterruptedException {
         return worker.awaitTermination(10, TimeUnit.SECONDS);
     }

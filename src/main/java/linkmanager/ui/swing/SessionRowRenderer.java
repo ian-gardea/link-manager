@@ -12,6 +12,8 @@ import javax.swing.table.TableColumnModel;
 
 /** Keeps section headings full width while aligning link fields with the header. */
 final class SessionRowRenderer extends JPanel implements ListCellRenderer<SessionRow> {
+    private static final long serialVersionUID = -1545814683636543414L;
+
     private final LinkHeader header;
     private final DefaultListCellRenderer heading = new DefaultListCellRenderer();
     private final DefaultListCellRenderer[] fields = {
@@ -56,6 +58,7 @@ final class SessionRowRenderer extends JPanel implements ListCellRenderer<Sessio
         }
     }
 
+    /** Supply details for the rendered row without changing its display text. */
     String tooltip(JList<SessionRow> list, MouseEvent event) {
         int i = list.locationToIndex(event.getPoint());
         if (i < 0 || !list.getCellBounds(i, i).contains(event.getPoint())) return null;

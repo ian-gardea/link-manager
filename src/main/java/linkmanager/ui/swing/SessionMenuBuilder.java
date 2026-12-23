@@ -25,6 +25,7 @@ final class SessionMenuBuilder {
         this.tabs = tabs;
     }
 
+    /** Connect a menu label and optional accelerator to a window command. */
     private JMenuItem action(String label, String shortcut, Runnable command) {
         JMenuItem item = new JMenuItem(label);
         item.setAccelerator(KeyStroke.getKeyStroke(shortcut));
@@ -32,6 +33,7 @@ final class SessionMenuBuilder {
         return item;
     }
 
+    /** Include the pending command description when history is available. */
     private JMenuItem historyItem(String verb, String description, String shortcut, Runnable command) {
         String label = verb;
         if (description != null) {
@@ -47,6 +49,7 @@ final class SessionMenuBuilder {
         return item;
     }
 
+    /** Assemble the top-level menus around the window's reusable Edit menu. */
     JMenuBar createMenuBar(JMenu edit) {
         JMenu file = new JMenu("File");
         file.add(action("New", "ctrl N", () -> window.request(Action.NEW)));
@@ -92,6 +95,7 @@ final class SessionMenuBuilder {
         if (linkCount > 0 && row != null && row.link == null) addLinkDelete(edit, tab, links);
     }
 
+    /** Add the delete action for the active list selection. */
     private void addLinkDelete(JMenu edit, Tab tab, JList<SessionRow> links) {
         List<SessionRow> selected = links.getSelectedValuesList();
         selected.removeIf(row -> row.link == null);
@@ -99,12 +103,14 @@ final class SessionMenuBuilder {
         edit.add(deleteItem(links, tab, selected.get(0), selected));
     }
 
+    /** Build a popup for the tab under the pointer. */
     JPopupMenu createTabMenu(Tab tab) {
         JPopupMenu menu = new JPopupMenu();
         tabItems(menu, tab);
         return menu;
     }
 
+    /** Populate commands using the captured tab as their destination. */
     private void tabItems(JPopupMenu menu, Tab tab) {
         menu.add(menuItem("Rename Tab", null, tab, null, Collections.emptyList()));
         menu.add(menuItem("Add Tab", null, tab, null, Collections.emptyList()));
@@ -197,17 +203,20 @@ final class SessionMenuBuilder {
         }
     }
 
+    /** Offer creation commands at the current insertion anchor. */
     private void addCreationItems(JPopupMenu menu, Tab tab, SessionRow row, List<SessionRow> selection,
             JList<SessionRow> focusList) {
         menu.add(menuItem(new ListShortcutMenuItem("Add Link", focusList), "ctrl L", tab, row, selection));
         menu.add(menuItem(new ListShortcutMenuItem("Add Section", focusList), "ctrl G", tab, row, selection));
     }
 
+    /** Create a command item bound to the supplied tab and selection. */
     private JMenuItem menuItem(String command, String shortcut, Tab tab, SessionRow row,
             List<SessionRow> selection) {
         return menuItem(new JMenuItem(command), shortcut, tab, row, selection);
     }
 
+    /** Configure a supplied item so shortcut and mouse activation share the same command context. */
     private JMenuItem menuItem(JMenuItem item, String shortcut, Tab tab, SessionRow row,
             List<SessionRow> selection) {
         if (shortcut != null) {
@@ -233,16 +242,19 @@ final class SessionMenuBuilder {
         return item;
     }
 
+    /** Choose singular or plural wording from the number of affected links. */
     static String linkLabel(String verb, long count) {
         return verb + (count == 1 ? " Link" : " Links");
     }
 
+    /** Bind deletion to the captured selection and its list context. */
     private JMenuItem deleteItem(JList<SessionRow> list, Tab tab, SessionRow row, List<SessionRow> selection) {
         JMenuItem delete = new ListShortcutMenuItem(linkLabel("Delete", selection.size()), list);
         delete.setActionCommand("Delete Selected Links");
         return menuItem(delete, "DELETE", tab, row, selection);
     }
 
+    /** Label the launch action with the number of eligible links. */
     private JMenuItem runItem(JList<SessionRow> list, long count) {
         JMenuItem item = new ListShortcutMenuItem(linkLabel("Run", count), list);
         item.setAccelerator(KeyStroke.getKeyStroke("R"));
@@ -250,6 +262,7 @@ final class SessionMenuBuilder {
         return item;
     }
 
+    /** Resolve a keyboard command against the current list context at invocation time. */
     void invokeList(String label) {
         if ("Run Selected Links".equals(label)) {
             window.runSelected();

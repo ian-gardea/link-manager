@@ -38,6 +38,8 @@ import linkmanager.model.Tab;
 
 /** Displays the session, its menu commands, and the read-only notification pane. */
 public final class MainWindow extends JFrame {
+    private static final long serialVersionUID = 1272537446432725489L;
+
     private final NotificationPane notifications;
     private final Diagnostics log;
     private final java.awt.Rectangle defaults;
@@ -52,6 +54,7 @@ public final class MainWindow extends JFrame {
     private SessionEditor editor;
     private final JMenu edit = new JMenu("Edit");
     private final JTabbedPane tabs = new JTabbedPane();
+    /** Keep lists and headers in tab order so selection and resize events reach the right view. */
     private final List<JList<SessionRow>> linkLists = new ArrayList<>();
     private final List<LinkHeader> headers = new ArrayList<>();
     private final javax.swing.JCheckBoxMenuItem showType = new javax.swing.JCheckBoxMenuItem("Type", true);
@@ -65,18 +68,23 @@ public final class MainWindow extends JFrame {
     private final javax.swing.JButton mergeSections = new javax.swing.JButton("Delete Sections and Merge");
     private boolean refreshing;
     private boolean consecutive;
+    /** Serialize file requests even when a modal prompt starts a nested event loop. */
     private boolean busy;
+    /** Block edits while an operation can replace the editor. Ordinary Save uses a frozen revision. */
     private boolean switching;
     private final SessionManager manager;
     private final WindowLayout.Writer layoutWriter;
     private final java.util.concurrent.ScheduledExecutorService settingsWorker =
             java.util.concurrent.Executors.newSingleThreadScheduledExecutor();
+    /** Replace queued layout writes during a drag to avoid writing each intermediate position. */
     private java.util.concurrent.ScheduledFuture<?> pendingLayout;
     private WindowLayout layout;
     private WindowLayout savedLayout;
     private final JSplitPane panes = new JSplitPane(JSplitPane.VERTICAL_SPLIT);
+    /** Remember the restored rectangle independently of the maximized screen bounds. */
     private java.awt.Rectangle normalBounds;
 
+    /** Use the default layout without persisting subsequent window changes. */
     public MainWindow(SessionManager manager, java.util.function.Function<java.awt.Window, FileDialogs> fileDialogs,
             linkmanager.application.port.TargetLauncher platform) {
         this(manager, fileDialogs, platform, WindowLayout.DEFAULT, (previous, next) -> {});
@@ -95,6 +103,7 @@ public final class MainWindow extends JFrame {
         this(manager, fileDialogs, platform, initial, writer, Diagnostics.NONE);
     }
 
+    /** Bind the active editor, platform adapters and layout preferences on the Swing event thread. */
     public MainWindow(SessionManager manager, java.util.function.Function<java.awt.Window, FileDialogs> fileDialogs,
             linkmanager.application.port.TargetLauncher platform, WindowLayout initial, WindowLayout.Writer writer,
             Diagnostics log) {
@@ -214,6 +223,7 @@ public final class MainWindow extends JFrame {
         panes.addPropertyChangeListener(JSplitPane.DIVIDER_LOCATION_PROPERTY, e -> rememberWindow());
     }
 
+    /** Apply the saved split position once the panes have usable dimensions. */
     private void restoreDivider(int divider) {
         if (divider < 0 || !isDisplayable()) return;
         panes.setDividerLocation(Math.max(panes.getMinimumDividerLocation(),
@@ -221,6 +231,7 @@ public final class MainWindow extends JFrame {
         panes.doLayout();
     }
 
+    /** Record window placement while retaining the last usable normal bounds. */
     private void rememberWindow() {
         if (settingsWorker.isShutdown() || (getExtendedState() & ICONIFIED) != 0) return;
         boolean maximized = (getExtendedState() & MAXIMIZED_BOTH) == MAXIMIZED_BOTH;
@@ -229,6 +240,7 @@ public final class MainWindow extends JFrame {
                 panes.getDividerLocation(), maximized));
     }
 
+    /** Propagate a user resize across tabs and queue the shared column preferences. */
     private void resized(LinkHeader source) {
         WindowLayout next = layout.withColumns(layout.showType, layout.showTarget,
                 source.name.getPreferredWidth(), source.type.getPreferredWidth());
@@ -345,6 +357,7 @@ public final class MainWindow extends JFrame {
         });
     }
 
+    /** Build visibility controls shared by all tab projections. */
     JMenu viewMenu() {
         JMenu view = new JMenu("View");
         for (javax.swing.JCheckBoxMenuItem item : new javax.swing.JCheckBoxMenuItem[]{showType, showTarget}) {
@@ -501,6 +514,7 @@ public final class MainWindow extends JFrame {
         super.dispose();
     }
 
+    /** Derive menu actions from the current tab and selection whenever their context changes. */
     private void refreshEditMenu() {
         if (refreshing || switching) return;
         int index = tabs.getSelectedIndex();
@@ -565,17 +579,20 @@ public final class MainWindow extends JFrame {
         notifyUser(message + (editor.hasPendingChanges() ? ". Press Ctrl+S to save." : ". Saved session restored."));
     }
 
+    /** Check whether the current window state permits a history operation. */
     private boolean historyBlocked() {
         return switching || (getFocusOwner() instanceof javax.swing.text.JTextComponent
                 && ((javax.swing.text.JTextComponent) getFocusOwner()).isEditable());
     }
 
+    /** Reapply the next history entry when the editing gate permits it. */
     void redo() {
         if (historyBlocked() || !editor.canRedo()) return;
         consecutive = false;
         editor.redo();
     }
 
+    /** Restore one history entry or the opening snapshot according to the requested scope. */
     void undo(boolean all) {
         if (historyBlocked() || !editor.canUndo()) return;
         consecutive = false;
@@ -595,6 +612,7 @@ public final class MainWindow extends JFrame {
         return decide(action, this);
     }
 
+    /** Resolve pending changes relative to the initiating window, including a settings dialog. */
     private Decision decide(Action action, java.awt.Window parent) {
         if (!editor.hasPendingChanges()) {
             return Decision.CLEAN;
@@ -616,12 +634,14 @@ public final class MainWindow extends JFrame {
         }
         consecutive = false;
         busy = true;
+        // Capture the exact revision authorized by the prompt before the worker starts.
         SessionEditor.Revision revision = editor.revision();
         Decision decision = decide(action);
         if (decision == Decision.CANCEL) {
             busy = false;
             return;
         }
+        // A regular save may overlap later edits. Switching sessions invalidates the entire view.
         switching = action != Action.SAVE;
         SessionPrompts dialogs = new SessionPrompts(
                 this, manager.path().getParent(), fileDialogs.apply(this), log);
@@ -634,6 +654,7 @@ public final class MainWindow extends JFrame {
             setEnabled(false);
             linkLists.forEach(list -> list.setEnabled(false));
         }
+        // Perform file work off the event thread. The completion callback restores controls on every exit path.
         new SwingWorker<Boolean, Void>() {
             @Override
             protected Boolean doInBackground() throws Exception {
@@ -661,6 +682,7 @@ public final class MainWindow extends JFrame {
         }.execute();
     }
 
+    /** Run the lifecycle decision on a worker. Return false for cancellation and propagate I/O failures. */
     private boolean executeFile(Action action, SessionEditor.Revision revision, Decision decision,
             SessionPrompts dialogs) throws java.io.IOException {
         long start = System.nanoTime();
@@ -706,6 +728,7 @@ public final class MainWindow extends JFrame {
         busy = false;
     }
 
+    /** Route Delete through the same selection rules as the menu. */
     private void bindDelete(javax.swing.JComponent component) {
         component.getInputMap().put(KeyStroke.getKeyStroke("DELETE"), "deleteSelection");
         component.getActionMap().put("deleteSelection", new javax.swing.AbstractAction() {
@@ -728,6 +751,7 @@ public final class MainWindow extends JFrame {
         });
     }
 
+    /** Map a list keystroke to its named command in the active context. */
     private void bind(JList<?> list, String key, String label) {
         list.getInputMap().put(KeyStroke.getKeyStroke(key), label);
         list.getActionMap().put(label, new javax.swing.AbstractAction() {
@@ -745,6 +769,7 @@ public final class MainWindow extends JFrame {
         consecutive = true;
     }
 
+    /** Extend or toggle the requested range around the supplied row. */
     void selectRange(SessionRow row, Range range, boolean toggle) {
         JList<SessionRow> list = linkLists.get(tabs.getSelectedIndex());
         javax.swing.ListModel<SessionRow> rows = list.getModel();
@@ -783,6 +808,7 @@ public final class MainWindow extends JFrame {
         refreshEditMenu();
     }
 
+    /** Return the editor currently bound to the window after any completed switch. */
     SessionEditor currentEditor() { return editor; }
     boolean isSwitching() { return switching; }
     void resetSelectionCycle() { consecutive = false; }

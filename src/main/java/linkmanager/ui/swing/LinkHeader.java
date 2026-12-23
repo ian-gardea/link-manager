@@ -13,12 +13,16 @@ import linkmanager.application.port.WindowLayout;
 
 /** A fixed header for the sectioned list. The last visible column fills spare space. */
 final class LinkHeader extends JTableHeader {
+    private static final long serialVersionUID = -5343828659547542214L;
+
     final TableColumn name = column(0, "Name", 240, 130);
     final TableColumn type = column(1, "Type", 90, 65);
     final TableColumn target = column(2, "Target", 320, 100);
     private final JList<SessionRow> list;
+    /** Guard against resize callbacks triggered by the header's own width adjustments. */
     private boolean fitting;
 
+    /** Give each column a stable model index so hidden columns can be restored. */
     private static TableColumn column(int id, String title, int width, int minimum) {
         TableColumn column = new TableColumn(id, width);
         column.setIdentifier(title);
@@ -27,6 +31,7 @@ final class LinkHeader extends JTableHeader {
         return column;
     }
 
+    /** Connect header gestures to sorting and report user width changes to the window. */
     LinkHeader(JList<SessionRow> list, Consumer<String> sort, Consumer<LinkHeader> resized) {
         super(new DefaultTableColumnModel());
         this.list = list;
@@ -51,12 +56,14 @@ final class LinkHeader extends JTableHeader {
         });
     }
 
+    /** Restore persisted widths before fitting the final visible column. */
     void applyWidths(WindowLayout layout) {
         name.setPreferredWidth(layout.nameWidth);
         type.setPreferredWidth(layout.typeWidth);
         fit();
     }
 
+    /** Rebuild the visible column sequence while retaining the individual column objects. */
     void showColumns(boolean showType, boolean showTarget) {
         while (columnModel.getColumnCount() > 0) columnModel.removeColumn(columnModel.getColumn(0));
         columnModel.addColumn(name);
@@ -66,6 +73,7 @@ final class LinkHeader extends JTableHeader {
         fit();
     }
 
+    /** Reflect the active ordering in the header labels. */
     void showSort(String mode) {
         for (TableColumn column : new TableColumn[]{name, type, target}) {
             String title = column.getIdentifier().toString();
@@ -74,6 +82,7 @@ final class LinkHeader extends JTableHeader {
         repaint();
     }
 
+    /** Sum visible minima to determine when horizontal scrolling is necessary. */
     private int minimumWidth() {
         int width = 0;
         for (int i = 0; i < columnModel.getColumnCount(); i++) width += columnModel.getColumn(i).getMinWidth();
@@ -90,6 +99,7 @@ final class LinkHeader extends JTableHeader {
         if (list != null) fit();
     }
 
+    /** Allocate remaining width to the last visible column without violating its minimum. */
     private void fit() {
         int count = columnModel.getColumnCount();
         if (count == 0 || fitting) return;

@@ -19,11 +19,14 @@ import linkmanager.model.Section;
 
 /** Handles local link drags in one tab on the Swing event thread. */
 final class SessionTransferHandler extends TransferHandler {
+    private static final long serialVersionUID = 3891833775389519044L;
+
     private final JList<SessionRow> list;
     private final SessionEditor editor;
     private final int index;
 
     private List<SessionRow> dragged;
+    /** Record the drag's source revision so a changed projection cannot reuse stale indices. */
     private SessionEditor.Revision revision;
     private final java.util.function.Consumer<String> report;
 
@@ -43,6 +46,7 @@ final class SessionTransferHandler extends TransferHandler {
         return MOVE;
     }
 
+    /** Capture selected rows and their revision together at drag start. */
     @Override
     protected Transferable createTransferable(JComponent source) {
         List<SessionRow> selection = list.getSelectedValuesList();
@@ -54,11 +58,13 @@ final class SessionTransferHandler extends TransferHandler {
         return new StringSelection("");
     }
 
+    /** Clear local drag state after either cancellation or completion. */
     @Override
     protected void exportDone(JComponent source, Transferable data, int action) {
         dragged = null;
     }
 
+    /** Reject stale internal moves and require external sources to support copy or link semantics. */
     @Override
     public boolean canImport(TransferSupport support) {
         if (!list.isEnabled() || !support.isDrop() || support.getComponent() != list) return false;
@@ -75,6 +81,7 @@ final class SessionTransferHandler extends TransferHandler {
         return true;
     }
 
+    /** Interpret each nonblank line as a separate target in input order. */
     static List<Link> textLinks(String text) {
         List<Link> links = new ArrayList<>();
         for (String line : text.split("\\R")) {
@@ -86,11 +93,13 @@ final class SessionTransferHandler extends TransferHandler {
         return links;
     }
 
+    /** Give imported targets independent identities even when their text matches. */
     private static Link droppedLink(LinkTarget target) {
         String name = LinkNames.suggest(target.kind, target.value);
         return new Link(UUID.randomUUID().toString(), name, target);
     }
 
+    /** Convert one filesystem item into a link without opening it. */
     private static Link fileLink(Path path) {
         String value = path.toAbsolutePath().toString();
         return droppedLink(LinkTarget.of(LinkTarget.infer(value).name(), value, Collections.emptyList(), null));
@@ -111,11 +120,13 @@ final class SessionTransferHandler extends TransferHandler {
         return links;
     }
 
+    /** Route internal moves and text immediately. File drops return before asynchronous enumeration finishes. */
     @Override public boolean importData(TransferSupport support) {
         if (!canImport(support)) return false;
         int gap = ((JList.DropLocation) support.getDropLocation()).getIndex();
         if (dragged != null) return move(dragged, gap);
         try {
+            // Capture the destination before starting I/O. The command checks its revision again on insertion.
             SessionEditCommands edits = editor.commands(index);
             Object anchor = gap <= 0 ? null : list.getModel().getElementAt(gap - 1).item();
             if (!support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
@@ -142,6 +153,7 @@ final class SessionTransferHandler extends TransferHandler {
                 }
 
                 @Override protected void done() {
+                    // A completed scan may belong to a tab that has since closed or been disabled.
                     if (!list.isShowing() || !list.isEnabled()) {
                         report.accept("Import canceled because the destination changed.");
                         return;

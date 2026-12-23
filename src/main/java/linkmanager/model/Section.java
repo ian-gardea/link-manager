@@ -11,7 +11,7 @@ public final class Section {
     public final String id;
     /** The section's saved name. */
     public final String name;
-    /** Links belonging to this section. */
+    /** Manual link order, preserved even when the tab displays a sorted projection. */
     public final List<Link> links;
 
     /** Creates a section and snapshots its link order. */

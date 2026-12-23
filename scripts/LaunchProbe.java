@@ -47,7 +47,7 @@ public final class LaunchProbe {
         }
     }
 
-    /** Show actual argument boundaries and working directory until the user closes this process. */
+    /** Select fixture validation, the loopback server or the argument and working directory display. */
     public static void main(String[] args) throws Exception {
         switch (args[0]) {
             case "verify":

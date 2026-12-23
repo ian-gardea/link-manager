@@ -6,7 +6,9 @@ import linkmanager.application.port.OperationEvents;
 
 /** Serialized File requests. Freeze a revision on the UI thread before asking for authorization. */
 public final class SessionLifecycle {
+    /** File operations that share the pending-change decision and ownership checks. */
     public enum Action { NEW, OPEN, SAVE, EXIT }
+    /** CLEAN needs no prompt. CANCEL stops the operation before authorizing any change. */
     public enum Decision { SAVE, DISCARD, CANCEL, CLEAN }
 
     private SessionLifecycle() { }

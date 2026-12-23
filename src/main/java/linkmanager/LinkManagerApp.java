@@ -31,6 +31,7 @@ public class LinkManagerApp {
         }
     }
 
+    /** Load portable preferences, run startup selection and hand the owned session to Swing. */
     private static void start(Path program) throws IOException {
         java.util.List<String> warnings = new java.util.ArrayList<>();
         Appearance appearance = Appearance.DEFAULT;
@@ -43,6 +44,7 @@ public class LinkManagerApp {
             warnings.add("Could not load preferences. Check link-manager.ini and directory permissions.");
         }
         Appearance style = appearance;
+        // Install the theme before creating any startup prompts or window components.
         SessionPrompts.onSwing(() -> {
             AppearanceStyle.install(style);
             return null;
@@ -51,6 +53,7 @@ public class LinkManagerApp {
         MainWindow[] active = new MainWindow[1];
         DiagnosticLog log = new DiagnosticLog(program, initial, message ->
                 javax.swing.SwingUtilities.invokeLater(() -> {
+                    // Buffer early warnings until the notification pane exists.
                     if (active[0] == null) warnings.add(message);
                     else active[0].notifyUser(message);
                 }));
@@ -98,6 +101,7 @@ public class LinkManagerApp {
         }
     }
 
+    /** Read window placement independently so a bad layout cannot prevent startup. */
     private static WindowLayout readLayout(Path program) {
         try {
             return StartupSettings.layout(program);

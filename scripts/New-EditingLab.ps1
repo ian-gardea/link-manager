@@ -1,4 +1,13 @@
-# Generate disposable fixtures and compile the working tree. Does not start the application.
+<#
+.SYNOPSIS
+Compile the working tree and create an isolated manual test lab without starting Link Manager.
+.DESCRIPTION
+Requires a JDK and the dependency JARs in the local Maven cache. Use the returned
+paths for the manual trials in docs/TEST_STRATEGY.md. Each run gets a fresh directory
+so crash and recovery exercises cannot reuse a previous trial's ledger.
+.PARAMETER Launch
+Build the launch fixtures and probe instead of the editing and recovery fixtures.
+#>
 [CmdletBinding()]
 param(
     [string]$Jdk = 'C:\Program Files\Java\jdk1.8.0_101',

@@ -16,6 +16,7 @@ import org.w3c.dom.Element;
 public final class LegacySessionV1 implements SessionStorage.Legacy {
     private final List<Element> tabs;
 
+    /** Validate the legacy hierarchy before offering conversion to the user. */
     LegacySessionV1(Element root) throws IOException {
         if (root.hasAttributes()) {
             throw new IOException("Unrecognized legacy session attributes.");
@@ -35,6 +36,7 @@ public final class LegacySessionV1 implements SessionStorage.Legacy {
         }
     }
 
+    /** Require the legacy attributes used by conversion before accessing their values. */
     private static void require(Element element, String... attributes) throws IOException {
         for (String attribute : attributes) {
             if (!element.hasAttribute(attribute)) {
@@ -43,6 +45,7 @@ public final class LegacySessionV1 implements SessionStorage.Legacy {
         }
     }
 
+    /** Allocate a new persistent identifier for a converted element. */
     private static String id() {
         return UUID.randomUUID().toString();
     }
@@ -90,6 +93,7 @@ public final class LegacySessionV1 implements SessionStorage.Legacy {
         return SessionWriter.encode(result);
     }
 
+    /** Map legacy target text to a typed entry while preserving supported launch details. */
     private static Link convertLink(String name, String type, String target) throws IOException {
         String kind;
         if ("http".equals(type) && target.matches("(?i)https?://.+")) {

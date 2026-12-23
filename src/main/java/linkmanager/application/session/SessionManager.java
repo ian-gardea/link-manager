@@ -102,6 +102,7 @@ public final class SessionManager implements AutoCloseable {
         publish(selected, candidate, next);
     }
 
+    /** Install the new session before releasing the old handle. An alias may reuse that handle. */
     private void publish(Path selected, Session candidate, SessionEditor next) {
         Session previous = active;
         active = candidate;
@@ -112,6 +113,7 @@ public final class SessionManager implements AutoCloseable {
         }
     }
 
+    /** Report cleanup failures separately because the active session has already changed. */
     private void release(Session store) {
         try {
             store.close();
@@ -120,6 +122,7 @@ public final class SessionManager implements AutoCloseable {
         }
     }
 
+    /** Forward recovery messages only while the associated editor is current. */
     private RecoveryCaptureWorker capture(SessionEditor next) {
         return new RecoveryCaptureWorker(next, recovery, message -> {
             if (editor == next) {
@@ -167,6 +170,7 @@ public final class SessionManager implements AutoCloseable {
         materialize();
     }
 
+    /** Replay the durable path decision so startup can still find the selected session. */
     private void materialize() {
         try {
             recovery.materialize(null);

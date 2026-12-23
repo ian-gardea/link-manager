@@ -31,6 +31,7 @@ public final class SessionStore implements SessionStorage.Session {
         this(program, path, create ? defaultBytes(program, path) : null, null, probe, true);
     }
 
+    /** Serialize the initial model before attempting exclusive creation. */
     private static byte[] defaultBytes(Path program, Path path) throws IOException {
         if (!path.equals(program.resolve("session.xml"))) {
             throw new IOException("Only the local default can be initialized.");
@@ -66,6 +67,7 @@ public final class SessionStore implements SessionStorage.Session {
         }
     }
 
+    /** Initialize the store from its owned file and retain the baseline for subsequent saves. */
     private void load() throws IOException {
         saved = file.read();
         initial = decode(saved);
@@ -93,6 +95,7 @@ public final class SessionStore implements SessionStorage.Session {
         initial = validated;
     }
 
+    /** Translate an invalid stored document into an I/O failure at the storage boundary. */
     private List<Tab> decode(byte[] bytes) throws IOException {
         if (bytes.length == 0 || bytes[0] == 0) {
             throw new IOException(path + ": empty or incomplete session. Restore the original ledger or open a verified copy.");

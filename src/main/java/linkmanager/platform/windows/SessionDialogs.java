@@ -17,12 +17,14 @@ public final class SessionDialogs {
     private SessionDialogs() {
     }
 
+    /** Keep open, save and extended-error calls together so cancellation can be distinguished from failure. */
     private interface Common extends StdCallLibrary {
         boolean GetOpenFileNameW(Options options);
         boolean GetSaveFileNameW(Options options);
         int CommDlgExtendedError();
     }
 
+    /** Balance apartment initialization and cleanup on the picker thread. */
     private interface Ole extends StdCallLibrary {
         int OleInitialize(Pointer reserved);
         void OleUninitialize();

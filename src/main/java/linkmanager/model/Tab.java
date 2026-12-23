@@ -13,7 +13,7 @@ public final class Tab {
     public final String name;
     /** Whether the tab name was generated automatically. */
     public final boolean automaticName;
-    /** The saved sort mode. */
+    /** Display order within each section. CUSTOM uses the stored sequence directly. */
     public final String sort;
     /** Sections in saved order, including empty sections. */
     public final List<Section> sections;

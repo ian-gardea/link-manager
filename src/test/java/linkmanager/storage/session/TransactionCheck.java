@@ -25,6 +25,7 @@ public final class TransactionCheck {
         void run() throws Exception;
     }
 
+    /** Require an injected failure to reach the caller so a false success cannot pass the trial. */
     private static void fails(Operation action) throws Exception {
         try {
             action.run();
@@ -34,6 +35,7 @@ public final class TransactionCheck {
         }
     }
 
+    /** Prepare an editor with pending changes against the supplied store. */
     private static SessionEditor edit(SessionStore store) {
         SessionEditor editor = new SessionEditor(store.initialTabs(), store::save);
         editor.commands(0).renameTab(EDIT);
@@ -97,6 +99,7 @@ public final class TransactionCheck {
         throw new AssertionError("Missed boundary " + boundary);
     }
 
+    /** Launch a disposable child and verify it stopped at the requested persistence boundary. */
     private static void halt(Path root, String boundary, boolean create) throws Exception {
         Process process = new ProcessBuilder(Paths.get(System.getProperty("java.home"), "bin", "java.exe")
                 .toString(), "-ea", "-cp", System.getProperty("java.class.path"),
@@ -111,10 +114,12 @@ public final class TransactionCheck {
         }
     }
 
+    /** Locate the transaction database belonging to this trial alone. */
     private static Path database(Path root) {
         return root.resolve("link-manager-transactions.db");
     }
 
+    /** Access the ledger directly for controlled fault injection and inspection. */
     private static Connection connect(Path root) throws Exception {
         return DriverManager.getConnection("jdbc:sqlite:" + database(root));
     }
@@ -179,6 +184,7 @@ public final class TransactionCheck {
         assert Arrays.equals(undecided, Files.readAllBytes(path));
     }
 
+    /** Check whether an interrupted exclusive creation should survive or be removed on reopen. */
     private static void creation(Path root, String point) throws Exception {
         Path path = root.resolve("session.xml");
         halt(root, point, true);
@@ -298,6 +304,7 @@ public final class TransactionCheck {
         }
     }
 
+    /** Give each trial independent files so earlier crash records cannot influence its result. */
     private static void isolated(String label, Trial trial) throws Exception {
         Path root = Files.createTempDirectory("save check ");
         try {
@@ -317,6 +324,7 @@ public final class TransactionCheck {
         void run(Path root) throws Exception;
     }
 
+    /** Run the fault matrix in the parent process or interrupt one operation in a child. */
     public static void main(String[] args) throws Exception {
         if (!TransactionCheck.class.desiredAssertionStatus()) {
             throw new AssertionError("Run with -ea");

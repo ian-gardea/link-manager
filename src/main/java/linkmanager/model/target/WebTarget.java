@@ -13,6 +13,7 @@ public final class WebTarget extends LinkTarget {
         return HOST.matcher(text).find() ? "https://" + text : text;
     }
 
+    /** Retain browser-style input and defer scheme expansion to address resolution. */
     public WebTarget(String value) {
         super(Kind.WEB, value);
     }

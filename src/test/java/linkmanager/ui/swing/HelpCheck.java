@@ -6,6 +6,7 @@ import javax.swing.*;
 
 /** Run with assertions enabled against the built JAR, passing the Maven version as argument. */
 public final class HelpCheck {
+    /** Check keyboard access, guide reuse and the About version against the built resources. */
     public static void main(String[] args) throws Exception {
         SwingUtilities.invokeAndWait(() -> {
             JFrame frame = new JFrame();
@@ -65,6 +66,7 @@ public final class HelpCheck {
         });
     }
 
+    /** Locate the showing dialog among windows owned by the test frame. */
     private static JDialog visibleChild(Window owner) {
         for (Window child : owner.getOwnedWindows()) {
             if (child.isShowing()) return (JDialog) child;

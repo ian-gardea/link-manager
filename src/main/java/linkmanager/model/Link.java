@@ -30,6 +30,7 @@ public final class Link {
         return new Link(id, name, target, entryKey);
     }
 
+    /** Preserve the runtime entry key across edits so active launches still refer to the same entry. */
     private Link(String id, String name, LinkTarget target, String entryKey) {
         this.entryKey = entryKey;
         this.id = id;

@@ -27,16 +27,25 @@ public final class SessionStartup {
     public interface Prompts {
         int CREATE = 0, IMPORT = 1, CANCEL = 2;
         int RECOVER = 0, DECLINE = 1;
+        /** Ask how to proceed when the portable default does not exist. */
         int missingDefault(Path path);
+        /** Ask whether to choose another session after a failed open. */
         boolean openExisting(String error);
+        /** Request an existing session path, allowing the user to cancel selection. */
         Path choose() throws IOException;
+        /** Return the user's decision for the claimed recovery image. */
         int recovery(String source, long published);
+        /** Choose a destination for conversion or recovery without writing it. */
         Path saveAs(boolean conversion) throws IOException;
+        /** Confirm replacement of an existing destination. */
         boolean overwrite(Path selected);
         /** Require specific authorization before overwriting the live editor's file. */
         default boolean replaceActive(Path selected) { return false; }
+        /** Request consent before interpreting legacy data as a new session. */
         boolean convert(Path source);
+        /** Show entries omitted during conversion so the user can review the result. */
         void skipped(List<String> entries);
+        /** Present a failed attempt before the next choice. */
         void error(String message);
     }
 
@@ -49,6 +58,7 @@ public final class SessionStartup {
         return new SessionStartup(storage, recovery, prompts).run(defaultPath, settings);
     }
 
+    /** Resolve startup choices and retries. Cancellation returns without an active manager. */
     private SessionManager run(Path selected, SettingsStore settings) throws IOException {
         String problem = null;
         boolean local = false;
@@ -114,9 +124,11 @@ public final class SessionStartup {
         SessionManager manager = new SessionManager(storage, recovery);
         try {
             if (configured) {
+                // Keep the lease across retries so a second instance cannot offer the same image.
                 try (RecoveryService.Claim claim = recovery.claimNext()) {
                     if (claim != null) {
                         while (true) {
+                            // Resolve any interrupted destination write before asking for another decision.
                             storage.reconcile(source, claim.id());
                             int answer = prompts.recovery(claim.source(), claim.published());
                             if (answer == Prompts.DECLINE) {
@@ -139,6 +151,7 @@ public final class SessionStartup {
                                 continue;
                             }
                             if (recovered != null) {
+                                // The write consumed the capture durably. Adoption can now fail without offering it twice.
                                 claim.retired();
                                 adoptDestination(manager, source, recovered, selected);
                                 return manager;
@@ -147,6 +160,7 @@ public final class SessionStartup {
                     }
                 }
             }
+            // Only decode the source after recovery has had a chance to replace damaged XML.
             SessionStorage.Legacy legacy = source.inspect();
             if (legacy == null) {
                 manager.adopt(path, source, !configured);
@@ -181,6 +195,7 @@ public final class SessionStartup {
         return new SessionStartup(storage, recovery, prompts).convert(manager, source, path, legacy, true);
     }
 
+    /** Convert once after consent and reuse the resulting bytes across destination retries. */
     private boolean convert(SessionManager manager, Session source, Path path, SessionStorage.Legacy legacy,
             boolean running) throws IOException {
         if (!prompts.convert(path)) {

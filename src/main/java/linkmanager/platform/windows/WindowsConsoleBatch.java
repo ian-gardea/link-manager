@@ -12,12 +12,14 @@ import static linkmanager.application.launch.WindowsCommandLine.quote;
 
 /** One pipe worker per live batch. Commands never appear in files or helper startup arguments. */
 final class WindowsConsoleBatch implements ConsoleBatch {
+    /** Pair command input with the future completed by the matching host reply. */
     private static final class Job {
         final String name, text;
         final CompletableFuture<Integer> result = new CompletableFuture<>();
         Job(String name, String text) { this.name = name; this.text = text; }
     }
 
+    /** Queue this sentinel behind accepted work so the helper knows when to finish. */
     private static final Job END = new Job("", "");
     private final BlockingQueue<Job> jobs = new ArrayBlockingQueue<>(5001);
     private boolean failed;
@@ -30,10 +32,12 @@ final class WindowsConsoleBatch implements ConsoleBatch {
         if (process != null) process.destroy();
     }
 
+    /** Start a submission channel using the normal interactive console behavior. */
     WindowsConsoleBatch(ExecutorService workers) throws IOException {
         this(workers, true);
     }
 
+    /** Schedule the host protocol on the supplied pool with optional final review. */
     WindowsConsoleBatch(ExecutorService workers, boolean pause) throws IOException {
         this.pause = pause;
         try {
@@ -43,6 +47,7 @@ final class WindowsConsoleBatch implements ConsoleBatch {
         }
     }
 
+    /** Queue one command and expose the host's exit code asynchronously. */
     @Override public synchronized CompletionStage<Integer> submit(String name, CommandTarget target) throws IOException {
         if (failed) throw new IOException("Command console closed.");
         if (jobs.remainingCapacity() <= 1) throw new IOException("Command queue full.");
@@ -51,6 +56,7 @@ final class WindowsConsoleBatch implements ConsoleBatch {
         return job.result;
     }
 
+    /** End submission after the jobs already queued. */
     @Override public void close() { jobs.offer(END); }
 
     /** Exchange one request/result at a time. EOF also covers user closure during execution. */
@@ -62,6 +68,7 @@ final class WindowsConsoleBatch implements ConsoleBatch {
             try (DataOutputStream out = new DataOutputStream(host.getOutputStream());
                     DataInputStream in = new DataInputStream(host.getInputStream());
                     InputStream errors = host.getErrorStream()) {
+                // Wait for the host's readiness marker before sending command text.
                 if (in.readInt() != 1) throw new IOException();
                 while (true) {
                     if (Thread.interrupted()) throw new InterruptedException();
@@ -85,12 +92,14 @@ final class WindowsConsoleBatch implements ConsoleBatch {
         } catch (IOException | InterruptedException | RuntimeException error) {
             synchronized (this) {
                 failed = true;
+                // Complete both the active job and queued jobs so launch slots cannot remain occupied after EOF.
                 if (job != null && job != END) job.result.completeExceptionally(error);
                 while ((job = jobs.poll()) != null) if (job != END) job.result.completeExceptionally(error);
             }
         }
     }
 
+    /** Prefix UTF-16 code units with their count so embedded spaces and newlines survive the pipe. */
     private static void write(DataOutputStream out, String value) throws IOException {
         out.writeInt(value.length());
         out.writeChars(value);
@@ -98,6 +107,7 @@ final class WindowsConsoleBatch implements ConsoleBatch {
 
     /** Separate JVM keeps console attachment and control events away from Swing. */
     public static final class Host {
+        /** Decode one length-prefixed field using the parent JVM's character framing. */
         private static String read(DataInputStream in) throws IOException {
             int length = in.readInt();
             StringBuilder value = new StringBuilder();
@@ -120,6 +130,7 @@ final class WindowsConsoleBatch implements ConsoleBatch {
             }
         }
 
+        /** Prepare the helper's console independently of the parent application's standard streams. */
         private static Pointer attach(String device, int slot) throws IOException {
             Pointer handle = API.CreateFileW(new WString(device), 0xc0000000, 3, null, 3, 0, null);
             if (Pointer.nativeValue(handle) == -1) throw new IOException("Console device unavailable.");
@@ -130,6 +141,7 @@ final class WindowsConsoleBatch implements ConsoleBatch {
             return handle;
         }
 
+        /** Write display text to the console without mixing it with binary protocol replies. */
         private static void print(Pointer screen, String text) throws IOException {
             String line = text + "\r\n";
             if (!API.WriteConsoleW(screen, new WString(line), line.length(), new int[1], null)) throw new IOException();

@@ -32,6 +32,7 @@ public final class DialogCheck {
         int GetCurrentProcessId();
     }
 
+    /** Script selection or cancellation and compare it with the picker result. */
     private static void choose(Path path, boolean save, boolean cancel) throws Exception {
         System.out.println("Testing " + path + " save=" + save + " cancel=" + cancel);
         String title = "Link Manager picker test " + UUID.randomUUID();
@@ -126,6 +127,7 @@ public final class DialogCheck {
         }
     }
 
+    /** Exercise open and save dialogs on the interactive desktop with disposable paths. */
     public static void main(String[] args) throws Exception {
         Path root = Files.createTempDirectory("picker test ");
         Path existing = Files.write(root.resolve("existing \u2603.xml"), new byte[]{42});

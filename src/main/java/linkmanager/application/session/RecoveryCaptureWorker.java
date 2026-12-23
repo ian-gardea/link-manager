@@ -55,10 +55,12 @@ final class RecoveryCaptureWorker {
         }
     }
 
+    /** Queue a single capture after a delay in nanoseconds. The caller holds the worker monitor. */
     private void schedule(long delay) {
         scheduled = worker.schedule(this::capture, delay, TimeUnit.NANOSECONDS);
     }
 
+    /** Publish the newest queued revision on the worker thread and retry transient failures. */
     private void capture() {
         SessionEditor.Revision sample;
         long start;
@@ -67,14 +69,17 @@ final class RecoveryCaptureWorker {
             if (stopped || latest == null) {
                 return;
             }
+            // Detach the sample so a concurrent edit can start its own deadline during serialization.
             sample = latest;
             latest = null;
             start = oldest;
         }
         long sampled = System.nanoTime();
         try {
+            // Build the XML outside the monitor so typing does not wait for serialization.
             byte[] image = store.stage(sample.tabs);
             synchronized (this) {
+                // A save or undo may have made this older sample obsolete while it was being encoded.
                 if (stopped || sample.number < cleanThrough) {
                     return;
                 }
@@ -90,6 +95,7 @@ final class RecoveryCaptureWorker {
                 if (stopped) {
                     return;
                 }
+                // Prefer any newer edit but keep the original deadline for reporting slow recovery.
                 if (latest == null) {
                     latest = sample;
                 }

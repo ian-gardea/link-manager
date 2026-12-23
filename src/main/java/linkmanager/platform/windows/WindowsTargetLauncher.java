@@ -48,6 +48,7 @@ public final class WindowsTargetLauncher implements TargetLauncher {
     }
 
     static final Kernel API = Native.load("kernel32", Kernel.class);
+    /** Each tracked handle has one completion signal and must be closed when monitoring ends. */
     private final Map<Pointer, CompletableFuture<Void>> waits = new HashMap<>();
     private final ScheduledExecutorService monitor = Executors.newSingleThreadScheduledExecutor(r -> {
         Thread t = new Thread(r, "Windows process observer");
@@ -67,6 +68,7 @@ public final class WindowsTargetLauncher implements TargetLauncher {
         monitor.scheduleWithFixedDelay(this::poll, 100, 100, TimeUnit.MILLISECONDS);
     }
 
+    /** Probe process handles without blocking and retire completed waits under the same lock as registration. */
     private synchronized void poll() {
         Iterator<Map.Entry<Pointer, CompletableFuture<Void>>> entries = waits.entrySet().iterator();
         while (entries.hasNext()) {
@@ -81,6 +83,7 @@ public final class WindowsTargetLauncher implements TargetLauncher {
         }
     }
 
+    /** Release monitoring resources without terminating applications launched by the user. */
     @Override public synchronized void close() {
         closed = true;
         monitor.shutdownNow();
@@ -90,6 +93,7 @@ public final class WindowsTargetLauncher implements TargetLauncher {
         waits.clear();
     }
 
+    /** Allocate a separate command channel for this batch. */
     @Override public ConsoleBatch console() throws IOException {
         return new WindowsConsoleBatch(consoles);
     }
@@ -105,6 +109,7 @@ public final class WindowsTargetLauncher implements TargetLauncher {
         return Paths.get(vars.appendTail(result).toString()).toAbsolutePath().toString();
     }
 
+    /** Translate the numeric Windows error without exposing executable arguments. */
     private static IOException failure(int code) {
         switch (code) {
             case 2: return new TargetLauncher.NativeFailure(code, "File not found.");
@@ -132,6 +137,9 @@ public final class WindowsTargetLauncher implements TargetLauncher {
         return info.getPointer(0);
     }
 
+    /**
+     * Launch applications directly and delegate paths and addresses to the shell. Return a signal only for trackable processes.
+     */
     @Override public Optional<CompletionStage<Void>> dispatch(LinkTarget target) throws IOException {
         Pointer handle;
         if (target instanceof ApplicationTarget) {
@@ -157,11 +165,13 @@ public final class WindowsTargetLauncher implements TargetLauncher {
             }
             handle = info.process;
             if (handle == null) return Optional.empty();
+            // A browser or document handler may reuse another process. Its handle cannot reliably represent this request.
             if (!(target instanceof PathTarget) || !file.toLowerCase(Locale.ROOT).endsWith(".exe")) {
                 API.CloseHandle(handle);
                 return Optional.empty();
             }
         }
+        // Serialize registration with shutdown so a handle arriving after close is released immediately.
         synchronized (this) {
             if (closed) {
                 API.CloseHandle(handle);

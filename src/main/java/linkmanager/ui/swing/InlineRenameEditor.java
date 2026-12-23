@@ -13,6 +13,7 @@ import linkmanager.model.target.LinkTarget;
 final class InlineRenameEditor extends MouseAdapter {
     private final JTabbedPane tabs;
     private final Supplier<SessionEditor> source;
+    /** Remember the last click target so clicks on different rows cannot form a rename gesture. */
     private Object previous;
     private int previousColumn;
     private long time;
@@ -22,6 +23,7 @@ final class InlineRenameEditor extends MouseAdapter {
         this.source = source;
     }
 
+    /** Attach rename gestures to the tab strip or an individual link list. */
     void install(JComponent component) {
         component.addMouseListener(this);
         component.getInputMap().put(KeyStroke.getKeyStroke("F2"), "renameInline");
@@ -38,6 +40,7 @@ final class InlineRenameEditor extends MouseAdapter {
         });
     }
 
+    /** Resolve keyboard editing against the current selection before choosing the editor. */
     private void editSelected(JComponent component, boolean inline) {
         int index = tabs.getSelectedIndex();
         if (index < 0 || !component.isEnabled() || !tabs.isEnabled()) return;
@@ -61,6 +64,7 @@ final class InlineRenameEditor extends MouseAdapter {
         else openDialog(editor, tab, row);
     }
 
+    /** Open the full editor for the captured tab and row. */
     private void openDialog(SessionEditor editor, Tab tab, SessionRow row) {
         String command = row == null ? "Rename Tab" : row.link == null ? "Rename Section" : "Edit Link";
         new SessionEditingController(tabs, editor, tab, row, Collections.emptyList()).run(command);
@@ -117,6 +121,7 @@ final class InlineRenameEditor extends MouseAdapter {
         if (start) begin(e.getComponent(), editor, tab, row, bounds, fieldIndex);
     }
 
+    /** Overlay an editor at the clicked cell and route accepted changes through the session controller. */
     private void begin(Component component, SessionEditor editor, Tab tab, SessionRow row,
             Rectangle bounds, int fieldIndex) {
         SessionEditingController controller = new SessionEditingController(tabs, editor, tab, row, Collections.emptyList());

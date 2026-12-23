@@ -31,6 +31,7 @@ final class SessionRow {
         return link == null ? section : link;
     }
 
+    /** Return the underlying header or link identifier for selection restoration. */
     String id() {
         return link == null ? section.id : link.id;
     }

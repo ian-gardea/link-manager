@@ -8,6 +8,7 @@ import static linkmanager.model.SessionFixtures.link;
 
 /** Round-trip each edit and classify legacy input without acquiring a native file handle. */
 public final class XmlCheck {
+    /** Run shared edits through XML encoding and decoding and check legacy classification separately. */
     public static void main(String[] args) throws Exception {
         SessionEditingCheck.run(tabs -> {
             byte[] xml = SessionWriter.encode(tabs);

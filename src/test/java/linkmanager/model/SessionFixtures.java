@@ -6,10 +6,12 @@ import java.util.*;
 public final class SessionFixtures {
     private SessionFixtures() {}
 
+    /** Create a synthetic entry with caller-controlled identity and display name. */
     public static Link link(String id, String name) {
         return new Link(id, name, "PATH", "relative path & snow ☃", Collections.emptyList(), null);
     }
 
+    /** Build repeatable tab content for ordering and scale checks without reading user files. */
     public static List<Tab> fixture(int count, int size) {
         List<Tab> tabs = new ArrayList<>();
         for (int t = 0; t < count; t++) {

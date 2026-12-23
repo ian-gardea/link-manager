@@ -10,6 +10,7 @@ public final class LinkProjection {
 
     /** Derives display order without changing the saved manual sequence. */
     public static List<Link> visibleLinks(Tab tab, Section section) {
+        // Sort a copy so returning to manual order exposes the original sequence, including ties.
         List<Link> links = new ArrayList<>(section.links);
         Comparator<Link> name = Comparator.comparing(link -> link.name, String.CASE_INSENSITIVE_ORDER);
         if ("NAME".equals(tab.sort)) {
