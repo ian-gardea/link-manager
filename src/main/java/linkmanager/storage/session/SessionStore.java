@@ -137,13 +137,19 @@ public final class SessionStore implements SessionStorage.Session {
         return file.read();
     }
 
+    /** Standalone stores without an editor switch retain the originally reserved path. */
+    public void save(List<Tab> tabs, String generation, long revision) throws IOException {
+        save(tabs, generation, revision, path);
+    }
+
     /** Validate and journal before mutation. Never advance the baseline on failure. */
-    public synchronized void save(List<Tab> tabs, String generation, long revision) throws IOException {
+    @Override
+    public synchronized void save(List<Tab> tabs, String generation, long revision, Path selected) throws IOException {
         byte[] next = SessionWriter.encode(tabs);
         if (!tabs.equals(decode(next))) {
             throw new IOException("The session could not be saved without changing its contents.");
         }
-        transaction.save(saved, next, generation, revision);
+        transaction.save(saved, next, generation, revision, selected);
         saved = next;
     }
 

@@ -19,7 +19,51 @@ public final class SessionEditingCheck {
 
     /** Reuse the same edits to check each persisted representation in the XML suite. */
     public static void run(Verify verify, List<Link> batch) throws Exception {
-        new SessionEditingCheck(verify).exercise(batch);
+        SessionEditingCheck suite = new SessionEditingCheck(verify);
+        suite.anonymousEntries();
+        suite.exercise(batch);
+    }
+
+    /** Equal saved values may belong to different rows and launch guards, even across sections. */
+    private void anonymousEntries() throws Exception {
+        Link a = link("", "A"), b = link("", "B"), twin = link("", "A"), d = link("", "D");
+        Link other = link("", "A");
+        Section first = new Section("s1", "First", Arrays.asList(a, b, twin, d));
+        Section second = new Section("s2", "Second", Collections.singletonList(other));
+        Tab tab = new Tab("t", "Tab", false, "CUSTOM", Arrays.asList(first, second));
+        SessionEditor editor = new SessionEditor(Collections.singletonList(tab), (tabs,g,r) -> {});
+        check(editor, () -> {
+            editor.commands(0).deleteLinks(Collections.singletonList(a));
+            List<Section> result = editor.tabs().get(0).sections;
+            assert result.get(0).links.size() == 3 && result.get(0).links.get(1) == twin;
+            assert result.get(1).links.get(0) == other;
+        });
+        check(editor, () -> {
+            editor.commands(0).deleteLinks(Arrays.asList(twin, other));
+            assert editor.tabs().get(0).sections.get(0).links.get(0) == a;
+            assert editor.tabs().get(0).sections.get(1).links.isEmpty();
+        });
+        assert !editor.commands(0).moveLinks(Collections.singletonList(d), first, twin);
+        assert !editor.commands(0).moveLinks(Collections.singletonList(d), first, other);
+        check(editor, () -> {
+            editor.commands(0).moveLinks(Collections.singletonList(b), first, twin);
+            assert editor.tabs().get(0).sections.get(0).links.get(2) == b;
+        });
+        Section pair = first.withLinks(Arrays.asList(a, twin));
+        SessionEditor equal = new SessionEditor(Collections.singletonList(
+                tab.withSections(Collections.singletonList(pair))), (tabs,g,r) -> {});
+        assert equal.commands(0).moveLinks(Collections.singletonList(a), pair, twin);
+        assert equal.tabs().get(0).sections.get(0).links.get(0) == twin && !equal.hasPendingChanges();
+        equal.undo();
+        assert equal.tabs().get(0).sections.get(0).links.get(0) == a;
+        equal.redo();
+        assert equal.tabs().get(0).sections.get(0).links.get(0) == twin;
+        SessionEditor sorted = new SessionEditor(Collections.singletonList(tab.withSort("NAME")), (tabs,g,r) -> {});
+        check(sorted, () -> {
+            sorted.commands(0).moveLinks(second.links, first, b);
+            Tab result = sorted.tabs().get(0);
+            assert result.sort.equals("NAME") && result.sections.get(0).links.get(2) == other;
+        });
     }
 
     /** Run the editing scenarios independently of file persistence. */

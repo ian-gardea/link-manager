@@ -8,6 +8,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import linkmanager.application.port.*;
 import linkmanager.application.launch.WindowsCommandLine;
+import linkmanager.application.session.SessionValidator;
 import linkmanager.model.target.*;
 
 /** Unicode Windows dispatch. Owns wait handles until exit, loss of status or shutdown. */
@@ -149,6 +150,13 @@ public final class WindowsTargetLauncher implements TargetLauncher {
                     ? null : resolve(app.workingDirectory));
         } else {
             if (!(target instanceof PathTarget || target instanceof WebTarget)) throw new IOException("Unsupported target.");
+            if (target instanceof WebTarget) {
+                try {
+                    SessionValidator.validateTarget(target);
+                } catch (IllegalArgumentException invalid) {
+                    throw new IOException("Invalid web address.");
+                }
+            }
             ShellInfo info = new ShellInfo();
             info.size = info.size();
             info.mask = 0x440 | 0x100; // NOCLOSEPROCESS, FLAG_NO_UI, NOASYNC

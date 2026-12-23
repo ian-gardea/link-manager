@@ -656,6 +656,36 @@ public final class EditingCheck {
         tabs.setSelectedIndex(0);
         assert !editor.hasPendingChanges();
         deleteShortcut(frame, editor, tabs);
+        editor.commands(0).renameTab("First change");
+        editor.commands(0).renameTab("Second change");
+        editor.undo();
+        for (int answer : new int[]{JOptionPane.CANCEL_OPTION, JOptionPane.OK_OPTION}) {
+            assert editor.canUndo() && editor.canRedo();
+            boolean[] warned = {false};
+            SwingUtilities.invokeLater(() -> {
+                for (java.awt.Window w : frame.getOwnedWindows()) {
+                    if (!w.isShowing()) continue;
+                    JOptionPane prompt = child(w, JOptionPane.class);
+                    if (prompt == null) continue;
+                    String message = prompt.getMessage().toString();
+                    warned[0] = message.contains("Undo and Redo") && message.contains("cannot be undone")
+                            && message.contains("Save");
+                    prompt.setValue(answer);
+                }
+            });
+            frame.undo(true);
+            assert warned[0];
+        }
+        assert !editor.canUndo() && !editor.canRedo() && !editor.hasPendingChanges();
+        frame.listAt(0).requestFocusInWindow();
+        Link one = link("", "Twin");
+        Link twin = link("", "Twin");
+        assert one.equals(twin);
+        Section pair = new Section("pair", "Pair", Arrays.asList(one, twin));
+        JList<SessionRow> duplicates = new JList<>(new SessionRow[]{
+                new SessionRow(pair, one), new SessionRow(pair, twin)});
+        SessionEditingController.selectMoved(duplicates, Collections.singletonList(twin));
+        assert duplicates.getSelectedIndices().length == 1 && duplicates.getSelectedValue().link == twin;
         System.out.println("Swing commands passed");
     }
 
@@ -665,6 +695,13 @@ public final class EditingCheck {
         List<Section> sections = original.get(0).sections;
         JList<SessionRow> list = frame.listAt(0);
         list.setSelectedIndex(0);
+        SessionMenuBuilder menus = new SessionMenuBuilder(frame, tabs);
+        frame.validate();
+        JPopupMenu header = menus.createListMenu(new MouseEvent(list, MouseEvent.MOUSE_RELEASED,
+                0, 0, 3, 3, 1, true), list, original.get(0), true);
+        assert KeyStroke.getKeyStroke("DELETE").equals(find(header, "Delete Section and Links").getAccelerator());
+        assert KeyStroke.getKeyStroke("shift DELETE").equals(find(header, "Delete Section and Merge").getAccelerator());
+        assert KeyStroke.getKeyStroke("DELETE").equals(find(menus.createTabMenu(original.get(0)), "Delete Tab").getAccelerator());
         list.dispatchEvent(new MouseEvent(list, MouseEvent.MOUSE_CLICKED, 50000,
                 0, 4, 3, 1, false, MouseEvent.BUTTON1));
         assert list.getSelectedIndices().length == sections.get(0).links.size() + 1;

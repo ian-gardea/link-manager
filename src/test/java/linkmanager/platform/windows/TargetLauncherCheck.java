@@ -29,7 +29,9 @@ public final class TargetLauncherCheck {
                     TargetLauncherCheck.class.getName()));
             line.addAll(values);
             line.add("雪");
-            line.set(1, line.get(1) + File.pathSeparator + new File(com.sun.jna.Native.class
+            line.set(1, line.get(1) + File.pathSeparator + new File(LinkTarget.class
+                    .getProtectionDomain().getCodeSource().getLocation().toURI())
+                    + File.pathSeparator + new File(com.sun.jna.Native.class
                     .getProtectionDomain().getCodeSource().getLocation().toURI()));
             String exe = System.getProperty("java.home") + "\\bin\\java.exe";
             ApplicationTarget parsed = WindowsCommandLine.parse(WindowsCommandLine.format(exe, line), work.toString());
@@ -54,7 +56,12 @@ public final class TargetLauncherCheck {
             create.environment().put("LM_WORK", staging.getParent().toString());
             create.environment().put("LM_ARGS", "-cp " + WindowsCommandLine.quote(line.get(1))
                     + " " + TargetLauncherCheck.class.getName() + " shortcut");
-            if (create.inheritIO().start().waitFor() != 0) throw new AssertionError("Shortcut setup failed");
+            Process setup = create.inheritIO().start();
+            if (!setup.waitFor(180, TimeUnit.SECONDS)) {
+                setup.destroyForcibly();
+                throw new AssertionError("Shortcut setup timed out");
+            }
+            if (setup.exitValue() != 0) throw new AssertionError("Shortcut setup failed");
             Files.move(staging, shortcut);
             assert !platform.dispatch(new PathTarget(shortcut.toString())).isPresent();
             Path directory = staging.getParent();
@@ -62,7 +69,16 @@ public final class TargetLauncherCheck {
             assert Files.readAllLines(directory.resolve("result.txt")).equals(Collections.singletonList("shortcut"));
             Files.delete(directory.resolve("result.txt"));
             Files.delete(directory.resolve("native.txt"));
-            Files.delete(directory);
+            // The shortcut has no waitable handle. Its child may still hold the working directory.
+            for (int retry = 0; ; retry++) {
+                try {
+                    Files.delete(directory);
+                    break;
+                } catch (FileSystemException busy) {
+                    if (retry >= 100) throw busy;
+                    Thread.sleep(50);
+                }
+            }
             Files.delete(shortcut);
             System.out.println("Shell shortcut passed");
             try {

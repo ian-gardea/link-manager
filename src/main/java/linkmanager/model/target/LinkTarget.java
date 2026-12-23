@@ -15,6 +15,11 @@ public abstract class LinkTarget {
         return lower.endsWith(".exe") ? Kind.APP : Kind.PATH;
     }
 
+    /** Exact Target column text shared by sorting, tooltips and editing. */
+    public String displayText() {
+        return value;
+    }
+
     public final Kind kind;
     public final String value;
 

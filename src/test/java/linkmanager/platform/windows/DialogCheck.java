@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /** Interactive desktop smoke test. Only address unique windows created by this test process. */
 public final class DialogCheck {
@@ -50,9 +51,15 @@ public final class DialogCheck {
 
     /** Drive only the native picker in this test JVM, including when owned by a Swing frame. */
     static void drive(String title, Path path, boolean cancel, Interaction interaction) throws Exception {
+        drive(title, path, cancel, interaction, "Edit");
+    }
+
+    private static void drive(String title, Path path, boolean cancel, Interaction interaction, String inputClass)
+            throws Exception {
         User user = Native.load("user32", User.class);
         int self = Native.load("kernel32", Kernel.class).GetCurrentProcessId();
         AtomicBoolean finished = new AtomicBoolean();
+        AtomicReference<Throwable> failure = new AtomicReference<>();
         Thread drive = new Thread(() -> {
             long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(9);
             boolean sent = false;
@@ -72,7 +79,7 @@ public final class DialogCheck {
                         user.EnumChildWindows(window, (control, unused) -> {
                             char[] type = new char[64];
                             user.GetClassNameW(control, type, type.length);
-                            if (user.IsWindowVisible(control) && "Edit".equals(Native.toString(type))) {
+                            if (user.IsWindowVisible(control) && inputClass.equals(Native.toString(type))) {
                                 user.SendMessageW(control, 12, null, new WString(path.toString()));
                                 populated.set(true);
                                 return false;
@@ -92,38 +99,44 @@ public final class DialogCheck {
                     return;
                 }
             }
-            if (!finished.get()) {
-                user.EnumWindows((window, data) -> {
+        });
+        drive.setUncaughtExceptionHandler((thread, error) -> failure.compareAndSet(null, error));
+        // A failed or hung driver cannot be responsible for dismissing its own modal picker.
+        Thread watchdog = new Thread(() -> {
+            long limit = System.nanoTime() + TimeUnit.SECONDS.toNanos(9);
+            while (!finished.get()) {
+                if (System.nanoTime() >= limit) {
+                    failure.compareAndSet(null, new AssertionError("Timed out waiting for the native picker"));
+                }
+                if (failure.get() != null) {
+                    Pointer picker = user.FindWindowW(new WString("#32770"), new WString(title));
                     IntByReference pid = new IntByReference();
-                    user.GetWindowThreadProcessId(window, pid);
-                    if (pid.getValue() == self && user.IsWindowVisible(window)) {
-                        char[] name = new char[256];
-                        user.GetWindowTextW(window, name, name.length);
-                        System.err.println("Test window " + Native.toString(name));
-                        user.EnumChildWindows(window, (control, unused) -> {
-                            char[] type = new char[64];
-                            user.GetClassNameW(control, type, type.length);
-                            if (Native.toString(type).matches("Static|Edit|Button")) {
-                                char[] content = new char[1024];
-                                user.GetWindowTextW(control, content, content.length);
-                                System.err.println(Native.toString(type) + " " + Native.toString(content));
-                            }
-                            return true;
-                        }, null);
+                    if (picker != null && user.GetWindowThreadProcessId(picker, pid) != 0 && pid.getValue() == self) {
+                        user.PostMessageW(picker, 0x111, Pointer.createConstant(2), null);
                     }
-                    return true;
-                }, null);
-                System.err.println("Timed out waiting for the native picker");
-                Runtime.getRuntime().halt(2);
+                }
+                if (System.nanoTime() >= limit + TimeUnit.SECONDS.toNanos(3)) {
+                    failure.get().printStackTrace();
+                    Runtime.getRuntime().halt(2);
+                }
+                try {
+                    Thread.sleep(100);
+                } catch (InterruptedException done) {
+                    return;
+                }
             }
         });
+        watchdog.setDaemon(true);
+        watchdog.start();
         drive.setDaemon(true);
         drive.start();
         try {
             interaction.run();
         } finally {
             finished.set(true);
-            drive.join();
+            watchdog.interrupt();
+            drive.join(1000);
+            if (failure.get() != null) throw new AssertionError("Picker driver failed", failure.get());
         }
     }
 
@@ -133,6 +146,17 @@ public final class DialogCheck {
         Path existing = Files.write(root.resolve("existing \u2603.xml"), new byte[]{42});
         Path fresh = root.resolve("new \u2603.xml");
         try {
+            String title = "Missing input " + UUID.randomUUID();
+            try {
+                drive(title, fresh, false, () -> {
+                    if (SessionDialogs.choose(true, title) != null) throw new AssertionError("Expected cancel");
+                }, "MissingEdit");
+                throw new AssertionError("Driver failure was lost");
+            } catch (AssertionError expected) {
+                if (expected.getCause() == null || !"No filename input".equals(expected.getCause().getMessage())) {
+                    throw expected;
+                }
+            }
             choose(existing, false, false);
             choose(fresh, true, false);
             if (Files.exists(fresh)) {

@@ -28,12 +28,16 @@ public final class SettingsCheck {
         StartupSettings.installDefaults(root);
         try (SessionManager manager = SessionServices.manager(root)) {
             manager.open(original);
+            java.util.concurrent.atomic.AtomicBoolean fail = new java.util.concurrent.atomic.AtomicBoolean(true);
             try {
                 SwingUtilities.invokeLater(() -> {
                     AppearanceStyle.install(Appearance.DEFAULT);
                     frame = new MainWindow(manager, owner -> (save, title, directory) -> choice, target -> Optional.empty());
                     frame.enableSettings(LogSettings.DEFAULT, Appearance.DEFAULT, false,
-                            (a,b,c,d,e,f) -> StartupSettings.savePreferences(root,a,b,c,d,e,f), v -> {}, root.resolve("logs"));
+                            (a,b,c,d,e,f) -> {
+                                if (fail.getAndSet(false)) throw new java.io.IOException("Injected failure");
+                                StartupSettings.savePreferences(root,a,b,c,d,e,f);
+                            }, v -> {}, root.resolve("logs"));
                     frame.setVisible(true);
                     JMenu edit = frame.getJMenuBar().getMenu(1);
                     JMenuItem item = edit.getItem(edit.getItemCount() - 1);
@@ -49,6 +53,13 @@ public final class SettingsCheck {
                     }
                     return false;
                 });
+                await(() -> click("Browse…"));
+                await(() -> choice.toString().equals(path()) && switchSession());
+                dismissError();
+                assert StartupSettings.read(root).equals(original);
+                choice = valid;
+                await(() -> original.toString().equals(path()) && frame.listAt(0).isEnabled() && click("Browse…"));
+                await(() -> valid.toString().equals(path()));
                 await(() -> {
                     JTabbedPane pages = find(dialog, JTabbedPane.class, null);
                     JComboBox<?> level = find(pages.getComponentAt(2), JComboBox.class, null);
@@ -60,22 +71,13 @@ public final class SettingsCheck {
                     size.setSelectedItem("16 pt");
                     assert !level.isEditable() && level.getSelectedItem() == LogSettings.Level.ERROR;
                     level.setSelectedItem(LogSettings.Level.DEBUG);
-                    return click("Browse…");
+                    return applyPreferences();
                 });
-                await(() -> choice.toString().equals(path()) && click("Apply"));
-                await(() -> {
-                    for (Window window : dialog.getOwnedWindows()) {
-                        if (window.isShowing() && find(window, JOptionPane.class, null) != null) {
-                            window.dispose();
-                            return true;
-                        }
-                    }
-                    return false;
-                });
+                dismissError();
                 assert StartupSettings.read(root).equals(original);
-                choice = valid;
-                await(() -> original.toString().equals(path()) && click("Browse…"));
-                await(() -> valid.toString().equals(path()) && click("Apply"));
+                assert manager.path().equals(original);
+                await(() -> valid.toString().equals(path()) && applyPreferences());
+                await(() -> valid.toString().equals(path()) && switchSession());
                 await(() -> click("Restore Default Layout"));
                 assert StartupSettings.read(root).equals(valid);
                 Appearance style = StartupSettings.appearance(root, s -> {});
@@ -111,6 +113,37 @@ public final class SettingsCheck {
                 SwingUtilities.invokeAndWait(() -> { if (frame != null) frame.dispose(); });
             }
         }
+    }
+
+    private static boolean switchSession() {
+        JList<?> old = frame.listAt(0);
+        if (!click("Apply")) return false;
+        assert frame.isSwitching() && !old.isEnabled();
+        return true;
+    }
+
+    private static boolean applyPreferences() {
+        JButton apply = find(dialog, JButton.class, "Apply");
+        if (!apply.isEnabled()) return false;
+        SwingUtilities.invokeLater(() -> {
+            for (Window window : dialog.getOwnedWindows()) {
+                if (window.isShowing()) find(window, JOptionPane.class, null).setValue("Apply preferences first");
+            }
+        });
+        apply.doClick(0);
+        return true;
+    }
+
+    private static void dismissError() throws Exception {
+        await(() -> {
+            for (Window window : dialog.getOwnedWindows()) {
+                if (window.isShowing() && find(window, JOptionPane.class, null) != null) {
+                    window.dispose();
+                    return true;
+                }
+            }
+            return false;
+        });
     }
 
     /** Read the displayed session path for comparison with the active fixture. */

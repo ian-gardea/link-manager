@@ -95,6 +95,26 @@ public final class StartupCheck {
         }
     }
 
+    /** A canceled fallback leaves the INI untouched. A successful one must survive restart. */
+    private static void malformedStartup(Path program, Path source) throws Exception {
+        Path ini = program.resolve("link-manager.ini");
+        for (String invalid : Arrays.asList("Startup", "STARTUP=default")) {
+            Files.write(ini, Arrays.asList("; keep", "[session]", "startup=default", invalid,
+                    "extra=keep", "[other]", "startup=keep"), StandardCharsets.UTF_8);
+            byte[] original = Files.readAllBytes(ini);
+            Script canceled = new Script();
+            canceled.choices.add(CANCEL_PICKER);
+            run(program, canceled, null, null);
+            assert Arrays.equals(original, Files.readAllBytes(ini));
+            Script replacement = new Script();
+            replacement.choices.add(source);
+            run(program, replacement, source, "Replacement");
+            assert Files.readAllLines(ini).containsAll(Arrays.asList("; keep", "extra=keep",
+                    "startup=keep", "; Repaired: " + invalid, "startup=" + source));
+            run(program, new Script(), source, "Replacement");
+        }
+    }
+
     /** Encode a named session so the selected image can be recognized after restart. */
     private static byte[] xml(String name) throws IOException {
         return SessionWriter.encode(Collections.singletonList(new Tab(UUID.randomUUID().toString(), name,
@@ -412,6 +432,7 @@ public final class StartupCheck {
                 run(program, new Script(), alias, "Recovered");
                 System.out.println("Passed hard-link destination and alias restart");
             }
+            malformedStartup(program, Files.write(root.resolve("replacement.xml"), xml("Replacement")));
         } finally {
             for (Path directory : new Path[]{program, root}) {
                 try (java.nio.file.DirectoryStream<Path> files = Files.newDirectoryStream(directory)) {

@@ -4,55 +4,26 @@ Use the [functional requirements](FUNCTIONAL_REQUIREMENTS.md) for expected behav
 
 ## Automated checks
 
-Run the first three checks on a headless JVM. They need no Windows session handles. The remaining nine checks require a Windows development machine. Use a desktop session for Swing and native dialogs. The [manual checklist](#manual-editing-acceptance) covers physical interactions, accessibility and workflow evidence.
+The [Windows verification script](../scripts/Test-LinkManager.ps1) discovers every standalone Check class in the test tree. Use an interactive Windows desktop with a Java 8 JDK, local NTFS temporary storage that supports hard links, permission to start child processes, and Windows PowerShell for shortcut creation. The native tests open disposable dialogs and consoles. Keep the test desktop available.
+
+From the repository root, set JAVA_HOME to the JDK and run the following in PowerShell.
+
+```powershell
+.\scripts\Test-LinkManager.ps1 -Layout Both
+```
+
+The default layout is Separate. Both exercises Maven's separate directories and a merged class directory from the same fresh build. Add -Offline for a populated local Maven cache, or -Repository with the absolute path of an alternate Maven repository. The script uses the two direct dependency JARs in the POM. Update classpath resolution if runtime dependencies become transitive.
+
+Maven test alone does not run these main methods. The script enables assertions in each JVM, supplies the Help version and alias flags, records output under target/checks-*/ and fails on compilation errors, check failures or timeouts (240 seconds per check by default). Use -TimeoutSeconds to adjust the deadline. A failed check has separate .out and .err logs.
 
 | Suite | Coverage |
 | --- | --- |
-| ModelCheck | Immutable snapshots, typed targets, argument boundaries and stable display order |
-| SessionEditingCheck | Individual commands, stale revisions, Undo and Redo, clean and pending states |
-| XmlCheck | XML round trips of the same edits, current classification and blank legacy conversion |
-| LinkOrderCheck and EditingCheck | Drop behavior, persistence, menu labels, shortcuts, notification scrollback, inline editing, folder enumeration and timed Swing trials |
-| OwnershipCheck, TransactionCheck, RecoveryCheck, StartupCheck and LifecycleCheck | Real file handles, crash recovery, committed effects, startup and session switching |
+| ModelCheck, SessionEditingCheck and XmlCheck | Typed targets, stable projections, ID-less duplicates, edit history, XML fidelity, validation and conversion |
+| LinkOrderCheck and EditingCheck | Drops, menus, shortcuts, inline editing, notifications and timing trials |
+| OwnershipCheck, TransactionCheck, RecoveryCheck, StartupCheck and LifecycleCheck | Native handles, crash recovery, startup and session transitions |
 | DialogCheck and FileMenuCheck | Native picker behavior, file menu transitions and cancellation |
-
-### Running the checks
-
-From the repository root in PowerShell, set JAVA_HOME to the Java 8 JDK. These are standalone assertion harnesses. Maven test compilation alone does not execute them. Use the actual local repository path if Maven is configured to use another location.
-
-```powershell
-.\mvnw.cmd test-compile
-if ($LASTEXITCODE) { throw "Build failed" }
-$java = Join-Path $env:JAVA_HOME 'bin\java.exe'
-$jna = Join-Path $HOME '.m2\repository\net\java\dev\jna\jna\5.18.1\jna-5.18.1.jar'
-$sqlite = Join-Path $HOME '.m2\repository\org\xerial\sqlite-jdbc\3.49.1.0\sqlite-jdbc-3.49.1.0.jar'
-$slf4j = Join-Path $HOME '.m2\repository\org\slf4j\slf4j-api\1.7.36\slf4j-api-1.7.36.jar'
-$cp = "target\classes;target\test-classes;$jna;$sqlite;$slf4j"
-foreach ($check in 'model.ModelCheck','application.session.SessionEditingCheck','storage.xml.XmlCheck') {
-    & $java -ea '-Djava.awt.headless=true' -cp $cp "linkmanager.$check"
-    if ($LASTEXITCODE) { throw "Regression in $check" }
-}
-# Windows checks use disposable sessions.
-& $java -ea -cp $cp linkmanager.ui.swing.LinkOrderCheck
-if ($LASTEXITCODE) { throw "Editing regression" }
-& $java -ea -cp $cp linkmanager.storage.session.OwnershipCheck
-if ($LASTEXITCODE) { throw "Ownership regression" }
-& $java -ea -cp $cp linkmanager.storage.session.TransactionCheck
-if ($LASTEXITCODE) { throw "Transaction regression" }
-& $java -ea -cp $cp linkmanager.storage.session.RecoveryCheck
-if ($LASTEXITCODE) { throw "Recovery regression" }
-& $java -ea -cp $cp linkmanager.storage.session.StartupCheck --aliases
-if ($LASTEXITCODE) { throw "Startup regression" }
-& $java -ea -cp $cp linkmanager.storage.session.LifecycleCheck --aliases
-if ($LASTEXITCODE) { throw "Runtime lifecycle regression" }
-# Interactive desktop only. Opens an isolated frame and drives three owned pickers.
-& $java -ea -cp $cp linkmanager.platform.windows.FileMenuCheck
-if ($LASTEXITCODE) { throw "File menu regression" }
-# Interactive Windows desktop only. Briefly displays four self-driven native dialogs.
-& $java -ea -cp $cp linkmanager.platform.windows.DialogCheck
-if ($LASTEXITCODE) { throw "Native dialog regression" }
-& $java -ea -cp $cp linkmanager.ui.swing.EditingCheck
-if ($LASTEXITCODE) { throw "Swing editing regression" }
-```
+| BatchLauncherCheck and TargetLauncherCheck | Dispatch lifetime, validation, child classpaths, arguments and consoles |
+| DiagnosticsCheck, SettingsCheck and HelpCheck | Log privacy, preference publication, guarded switching and offline resources |
 
 Initial passing environment was Windows build 26300, amd64 Java 1.8.0_101-b13, JNA 5.18.1 and local NTFS. Use an isolated writable temporary directory that allows hard links and child JVMs. The parent exercises competing opens, mapping via a new channel, deletion, rename and atomic replacement around a child save. It also kills the owner after a simulated partial overwrite and a complete undecided write. Reopening via a hard link must restore the exact original. Windows may need a short interval to release a killed process's file objects. Additional cases cover pending edits, failed switches, pre-existing readers and writers, custom paths, startup prompts through scripted answers, broken rollback data, denied staging, successful retries and independent sessions.
 
@@ -60,7 +31,7 @@ Phase 2 adds 36 isolated transaction trials. The harness shortens an actual writ
 
 Phase 3 uses RecoveryCheck to measure publication from the first edit with two 20-tab, 100-section, 5,000-link sessions. Keep editing every 100 ms until the first durable image appears. Require the first and final samples within ten seconds, validate the decoded final state and compare saved XML and startup settings. Check successful and rejected switches, failed retirement, deferred INI publication, Undo, Undo All, stale worker fencing, a failed capture and automatic retry. Exercise v1 migration and six commit/rollback cases with and without newer edits or Undo. Hold independent leases in two JVMs. Halt one with a capture deletion still uncommitted, claim and release its last complete image and verify the other owner's capture survives.
 
-Phase 4 scripts the prompt interface with real handles, SQLite, Unicode destinations and halted child JVMs. StartupCheck covers portable directory moves, missing defaults, repeated import, contention, suppression of recovery, retry, cancellation, recovery before parsing, decline into fallback, exact consumption with concurrent orphans, Phase 2 handoff, confirmed replacement of empty and populated files, same-handle reuse and synthetic legacy conversion. Interrupt a recovery write before commit on existing and new targets, and after commit before INI publication. Verify prior bytes or prior absence, one eligible offer after rollback, and the committed path without a repeat offer after commit. Omit --aliases only on systems where hard links are unavailable. DialogCheck uses only its own uniquely titled test windows and verifies native Open, Save As without file creation, selection of a held name, Unicode paths and cancellation.
+Phase 4 scripts the prompt interface with real handles, SQLite, Unicode destinations and halted child JVMs. StartupCheck covers portable directory moves, missing defaults, repeated import, contention, suppression of recovery, retry, cancellation, recovery before parsing, decline into fallback, exact consumption with concurrent orphans, Phase 2 handoff, confirmed replacement of empty and populated files, same-handle reuse and synthetic legacy conversion. Interrupt a recovery write before commit on existing and new targets, and after commit before INI publication. Verify prior bytes or prior absence, one eligible offer after rollback, and the committed path without a repeat offer after commit. Omit --aliases only on systems where hard links are unavailable. DialogCheck uses only its own uniquely titled test windows and verifies native Open, Save As without file creation, selection of a held name, Unicode paths and cancellation. Its missing-control trial verifies that an independent watchdog closes the picker and propagates the failure.
 
 Repeat with the packaged UI, the real 1.0 fixtures, existing mapped views, alternate drives, removable media, junctions, symlinks, synced directories and two SMB clients. Test parent renames and disconnects. Repeat on each target Windows version and architecture. Inject driver-level flush failures, disk exhaustion, torn sectors, loss of directory entries and power cuts on each volume separately. Process termination and simulated device divergence alone cannot establish media durability. Qualify the ten-second bound on the reference workstation under sustained launch and Save load. Exercise the complete interactive Swing sequence, including keyboard navigation and modal focus, separately from the scripted prompt and native dialog checks.
 

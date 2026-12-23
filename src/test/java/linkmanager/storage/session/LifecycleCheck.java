@@ -127,6 +127,15 @@ public final class LifecycleCheck {
         assert !run(OPEN, DISCARD, StartupCheck.CANCEL_PICKER);
         assert !run(NEW, DISCARD, StartupCheck.CANCEL_PICKER);
         rejected(OPEN, bad);
+        // The native reader must refuse oversized input without retiring a dirty editor.
+        Path oversized = program.resolve("oversized.xml");
+        long size = linkmanager.application.port.SessionLimits.MAX_BYTES + 1L;
+        try (java.io.RandomAccessFile file = new java.io.RandomAccessFile(oversized.toFile(), "rw")) {
+            file.setLength(size);
+        }
+        rejected(OPEN, oversized);
+        assert manager.path().equals(local) && Files.size(oversized) == size;
+        Files.delete(oversized);
         rejected(OPEN, other);
         rejected(NEW, program.resolve("missing/file.xml"));
         try (SessionStore locked = SessionStore.reserve(program, bad)) {
@@ -144,6 +153,29 @@ public final class LifecycleCheck {
         assert run(OPEN, DISCARD, alias);
         assert manager.editor() != first && !manager.editor().canUndo();
         assert manager.editor().tabs().get(0).name.equals("Pending");
+        if (aliases) {
+            boolean removed = false;
+            try {
+                Files.delete(alias);
+                removed = true;
+            } catch (java.nio.file.FileSystemException protectedName) {
+                System.out.println("Alias removal blocked by filesystem: " + protectedName.getReason());
+            }
+            if (removed) {
+                byte[] replacement = DefaultSessionFactory.contents();
+                Files.write(alias, replacement, java.nio.file.StandardOpenOption.CREATE_NEW);
+                manager.editor().commands(0).renameTab("Uncommitted");
+                try {
+                    manager.editor().save();
+                    throw new AssertionError("Save ignored rebound alias");
+                } catch (IOException expected) {
+                    assert manager.editor().hasPendingChanges();
+                    assert java.util.Arrays.equals(replacement, Files.readAllBytes(alias));
+                }
+                manager.editor().undo();
+                System.out.println("Rejected Save after alias replacement");
+            }
+        }
         prompts.replacements.add(true);
         assert run(NEW, CLEAN, local);
         assert activeWarnings == 2 && manager.editor().tabs().size() == 1;

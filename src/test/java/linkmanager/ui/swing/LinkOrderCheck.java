@@ -25,7 +25,7 @@ public final class LinkOrderCheck {
         Path file = program.resolve("order.xml");
         try {
             String xml = "<session version='2'><tab sort='NAME'><section name='First'>"
-                    + "<link id='c' name='C' targetType='WEB'><target>a&amp;b</target></link>"
+                    + "<link id='c' name='C' targetType='WEB'><target>https://example.org/?a&amp;b</target></link>"
                     + "<link id='b' name='B' targetType='APP'><target><executable>app</executable>"
                     + "<arg/><arg>two words</arg><workingDirectory>dir</workingDirectory></target></link>"
                     + "<link id='a' name='A' targetType='PATH'><target>path</target></link>"
@@ -70,7 +70,7 @@ public final class LinkOrderCheck {
                 editor.save();
                 List<Tab> reopened = SessionReader.read(new java.io.ByteArrayInputStream(store.contents()));
                 assert reopened.get(1).name.equals("Other");
-                assert reopened.get(0).sections.get(0).links.get(0).target.value.equals("a&b");
+                assert reopened.get(0).sections.get(0).links.get(0).target.value.equals("https://example.org/?a&b");
                 List<Link> moved = reopened.get(0).sections.get(1).links;
                 assert moved.size() == 2 && moved.get(1).id.equals("a");
                 ApplicationTarget app = (ApplicationTarget) moved.get(0).target;

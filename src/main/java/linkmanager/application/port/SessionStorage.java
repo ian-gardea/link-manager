@@ -32,9 +32,9 @@ public interface SessionStorage {
         /** Return any deferred cleanup warning associated with the operation. */
         String warning();
         /**
-         * Commit a revision and advance its recovery baseline together. Propagate persistence failures as IOException.
+         * Verify the active name still identifies the held file, commit a revision and advance its recovery baseline together. Propagate persistence failures as IOException.
          */
-        void save(List<Tab> tabs, String generation, long revision) throws IOException;
+        void save(List<Tab> tabs, String generation, long revision, Path selected) throws IOException;
         /** Release the session reservation when ownership ends. */
         @Override void close() throws IOException;
     }

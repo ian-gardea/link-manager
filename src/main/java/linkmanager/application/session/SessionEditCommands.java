@@ -239,18 +239,26 @@ public final class SessionEditCommands {
 
     /** Removes a selection spanning multiple sections in one revision. */
     public void deleteLinks(List<Link> selection) {
+        Set<Link> selected = Collections.newSetFromMap(new IdentityHashMap<>());
+        selected.addAll(selection);
         List<Section> sections = new ArrayList<>();
         for (Section section : tab.sections) {
             List<Link> links = new ArrayList<>(section.links);
-            sections.add(links.removeAll(selection) ? section.withLinks(links) : section);
+            sections.add(links.removeAll(selected) ? section.withLinks(links) : section);
         }
         apply(linkLabel(selection) + " deleted", tabs -> tabs.set(index, tab.withSections(sections)));
     }
 
+    /** Equal anonymous rows still have independent launch state. Compare their positions by identity. */
+    private static boolean sameRows(List<Link> left, List<Link> right) {
+        if (left.size() != right.size()) return false;
+        for (int i = 0; i < left.size(); i++) if (left.get(i) != right.get(i)) return false;
+        return true;
+    }
+
     /** Moves links in visible selection order after the anchor, or first if the anchor is null. */
     public boolean moveLinks(List<Link> moving, Section destination, Link anchor) {
-        if (moving.isEmpty() || tab.sections.stream().noneMatch(section -> section == destination)
-                || (anchor != null && !destination.links.contains(anchor))) {
+        if (moving.isEmpty() || tab.sections.stream().noneMatch(section -> section == destination)) {
             return false;
         }
         Set<Link> selected = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -262,13 +270,20 @@ public final class SessionEditCommands {
         if (selected.size() != moving.size() || !available.containsAll(selected)) {
             return false;
         }
-        boolean within = destination.links.containsAll(moving);
+        Set<Link> residents = Collections.newSetFromMap(new IdentityHashMap<>());
+        residents.addAll(destination.links);
+        boolean within = residents.containsAll(selected);
         List<Section> sections = new ArrayList<>();
         for (Section section : tab.sections) {
             List<Link> links = new ArrayList<>(section.links);
             if (section == destination) {
                 List<Link> before = within ? LinkProjection.visibleLinks(tab, section) : section.links;
-                int gap = anchor == null ? 0 : before.indexOf(anchor) + 1;
+                int gap = 0;
+                if (anchor != null) {
+                    while (gap < before.size() && before.get(gap) != anchor) gap++;
+                    if (gap == before.size()) return false;
+                    gap++;
+                }
                 links.clear();
                 links.addAll(before.subList(0, gap));
                 links.removeAll(selected);
@@ -278,13 +293,13 @@ public final class SessionEditCommands {
                         links.add(link);
                     }
                 }
-                if (within && links.equals(before)) {
+                if (within && sameRows(links, before)) {
                     return false;
                 }
             } else {
                 links.removeAll(selected);
             }
-            sections.add(links.equals(section.links) ? section : section.withLinks(links));
+            sections.add(sameRows(links, section.links) ? section : section.withLinks(links));
         }
         Tab updated = new Tab(tab.id, tab.name, tab.automaticName, within ? "CUSTOM" : tab.sort, sections);
         return apply(linkLabel(moving) + " moved" + (within ? "" : " to section " + destination.name),

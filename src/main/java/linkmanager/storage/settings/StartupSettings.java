@@ -94,6 +94,8 @@ public final class StartupSettings {
         patch.put("startup", selected.equals(program.resolve("session.xml")) ? "default" : selected.toString());
         Path ini = program.resolve("link-manager.ini");
         List<String> lines = readLines(ini);
+        // A confirmed replacement may be the user's way out of a malformed startup setting.
+        repairSection(lines, "session", patch);
         merge(ini, lines, "session", patch);
         publish(program, ini, lines);
     }
@@ -280,7 +282,7 @@ public final class StartupSettings {
         }
     }
 
-    /** Explicit Apply after a warning retires malformed entries while preserving their original text. */
+    /** Retire malformed entries only for keys being replaced, preserving their original text. */
     private static void repairSection(List<String> lines, String group, Map<String, String> patch) {
         boolean active = false;
         java.util.Set<String> seen = new java.util.HashSet<>();

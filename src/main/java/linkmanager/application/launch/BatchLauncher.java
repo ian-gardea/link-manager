@@ -6,6 +6,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 import linkmanager.application.port.*;
+import linkmanager.application.session.SessionValidator;
 import linkmanager.model.Link;
 import linkmanager.model.target.*;
 
@@ -46,7 +47,7 @@ public final class BatchLauncher implements AutoCloseable {
     }
 
     /** Retire pending dispatch slots and suppress callbacks from previous sessions. */
-    public void activate(String generation) {
+    public synchronized void activate(String generation) {
         if (current == null || !current.generation.equals(generation)) {
             current = new Session(generation);
             worker.getQueue().clear();
@@ -114,8 +115,14 @@ public final class BatchLauncher implements AutoCloseable {
                     if (command) {
                         // Open a console only for a command that survived both exclusion checks.
                         if (console == null) console = platform.console();
-                        completion = console.submit(link.name, (CommandTarget) link.target);
+                        // Only the in-memory queue insertion shares the retirement gate with Swing.
+                        synchronized (this) {
+                            if (current != session) break;
+                            completion = console.submit(link.name, (CommandTarget) link.target);
+                        }
                     } else {
+                        if (link.target instanceof WebTarget) SessionValidator.validateTarget(link.target);
+                        if (current != session) break;
                         completion = platform.dispatch(link.target).orElse(null);
                     }
                     accepted++;
@@ -163,7 +170,9 @@ public final class BatchLauncher implements AutoCloseable {
 
     /** Abandon undispatched work without terminating launched applications. */
     @Override public void close() {
-        current = null;
+        synchronized (this) {
+            current = null;
+        }
         worker.shutdownNow();
         platform.close();
     }

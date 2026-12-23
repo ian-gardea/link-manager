@@ -97,11 +97,6 @@ final class SessionTransaction {
         }
     }
 
-    /** Caller validated the proposed document. Confirm the prior baseline immediately before staging. */
-    void save(byte[] prior, byte[] next, String generation, long revision) throws IOException {
-        save(prior, next, generation, revision, path);
-    }
-
     /** A selected alias can share the held handle while retaining its own startup spelling. */
     void save(byte[] prior, byte[] next, String generation, long revision, Path selected) throws IOException {
         reconcile(false);
@@ -128,12 +123,12 @@ final class SessionTransaction {
                 throw problem("Cannot verify prepared transaction.");
             }
             probe.at("prepared");
-            // 2. Verify the complete image and recheck the selected name before committing Save As.
+            // 2. Verify the complete image and recheck the selected name before committing any write.
             file.writeVerified(persisted.after, probe);
             probe.at("before-commit");
-            if (persisted.destination() && !file.matches("default".equals(persisted.path)
+            if (!file.matches("default".equals(persisted.path)
                     ? program.resolve("session.xml") : java.nio.file.Paths.get(persisted.path))) {
-                throw problem("Destination changed during Save As. Select it again.");
+                throw problem("Destination changed during save. Select it again.");
             }
         } catch (IOException failure) {
             try {

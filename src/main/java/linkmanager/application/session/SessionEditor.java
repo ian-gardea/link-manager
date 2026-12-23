@@ -9,6 +9,7 @@ import java.util.function.Consumer;
 import linkmanager.application.port.OperationEvents;
 import linkmanager.model.SessionSnapshot;
 import linkmanager.model.Tab;
+import linkmanager.model.Section;
 
 /**
  * Owns immutable session revisions. Edit and observe on the UI thread.
@@ -131,7 +132,7 @@ public final class SessionEditor {
     boolean edit(String message, Consumer<List<Tab>> command) {
         List<Tab> draft = new ArrayList<>(current.tabs);
         command.accept(draft);
-        if (draft.equals(current.tabs)) {
+        if (draft.equals(current.tabs) && sameEntryOrder(draft, current.tabs)) {
             return false;
         }
         // Construct the snapshot before clearing redo so validation failures preserve history.
@@ -139,6 +140,23 @@ public final class SessionEditor {
         redoStack.clear();
         undoStack.push(new HistoryEntry(current, message));
         publish(message, next);
+        return true;
+    }
+
+    /** Only called for equal saved contents. A swap of equal rows is undoable but needs no disk write. */
+    private static boolean sameEntryOrder(List<Tab> left, List<Tab> right) {
+        for (int t = 0; t < left.size(); t++) {
+            Tab tab = left.get(t);
+            if (tab == right.get(t)) continue;
+            for (int s = 0; s < tab.sections.size(); s++) {
+                Section section = tab.sections.get(s);
+                Section previous = right.get(t).sections.get(s);
+                if (section == previous) continue;
+                for (int i = 0; i < section.links.size(); i++) {
+                    if (!section.links.get(i).entryKey.equals(previous.links.get(i).entryKey)) return false;
+                }
+            }
+        }
         return true;
     }
 

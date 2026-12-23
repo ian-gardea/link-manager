@@ -116,7 +116,7 @@ final class SessionMenuBuilder {
         menu.add(menuItem("Add Tab", null, tab, null, Collections.emptyList()));
         menu.addSeparator();
         menu.add(menuItem("Delete All Sections and Links", null, tab, null, Collections.emptyList()));
-        menu.add(menuItem("Delete Tab", null, tab, null, Collections.emptyList()));
+        menu.add(menuItem(new ListShortcutMenuItem("Delete Tab", tabs), "DELETE", tab, null, Collections.emptyList()));
         JMenu sort = new JMenu("Sort");
         javax.swing.ButtonGroup modes = new javax.swing.ButtonGroup();
         for (String label : new String[]{"Custom", "Name", "Type", "Target"}) {
@@ -198,8 +198,8 @@ final class SessionMenuBuilder {
         if (hasSelection && row.link != null) {
             menu.add(deleteItem(focusList, tab, row, selection));
         } else if (hasSelection && focusList == null) {
-            menu.add(menuItem("Delete Section and Merge", null, tab, row, selection));
-            menu.add(menuItem("Delete Section and Links", null, tab, row, selection));
+            menu.add(menuItem("Delete Section and Merge", "shift DELETE", tab, row, selection));
+            menu.add(menuItem("Delete Section and Links", "DELETE", tab, row, selection));
         }
     }
 

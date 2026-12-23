@@ -10,6 +10,8 @@
 
     <properties>
         <!-- The wrapper pins Maven. This setting targets Java 8 language features, APIs, and bytecode. -->
+        <!-- The Windows checks use a fresh output directory to isolate IDE and other JDK bytecode. -->
+        <linkmanager.buildDirectory>target</linkmanager.buildDirectory>
         <maven.compiler.release>8</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
     </properties>
@@ -30,6 +32,7 @@
     </dependencies>
 
     <build>
+        <directory>${linkmanager.buildDirectory}</directory>
         <resources>
             <resource>
                 <directory>src/main/resources</directory>

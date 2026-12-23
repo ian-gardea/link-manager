@@ -16,7 +16,7 @@ public final class LinkProjection {
         if ("NAME".equals(tab.sort)) {
             links.sort(name);
         } else if ("TARGET".equals(tab.sort)) {
-            links.sort(Comparator.comparing(link -> link.target.value, String.CASE_INSENSITIVE_ORDER));
+            links.sort(Comparator.comparing(link -> link.target.displayText(), String.CASE_INSENSITIVE_ORDER));
         } else if ("TYPE".equals(tab.sort)) {
             links.sort(Comparator.comparingInt((Link link) -> link.target.kind.ordinal()).thenComparing(name));
         }

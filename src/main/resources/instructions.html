@@ -9,7 +9,8 @@
 <p>Choose a topic on the left. You can leave this window open while you work.</p>
 
 <h2>Managing Sessions</h2>
-<p>On first use, Link Manager creates session.xml in the program folder with one Default tab. It remembers the last file opened successfully.</p>
+<p>If the default session.xml is missing from the program folder, choose <b>Create</b> for one empty Default tab, <b>Import</b> to pick a session, or <b>Cancel</b> to quit. Link Manager remembers the last file opened successfully.</p>
+<p>If a custom session is unavailable, choose <b>Open Existing File</b> or <b>Cancel</b>. Reconnect a missing drive before trying that file again.</p>
 <p><b>File &gt; New</b> creates a blank session. Choose a different filename to keep the current file. <b>Open</b> switches to an existing session. <b>Save</b> asks before writing edits to the current file.</p>
 <p>When switching or exiting with pending changes, choose <b>Save</b> to keep them, <b>Discard</b> to leave them behind or <b>Cancel</b> to stay.</p>
 <p><b>Undo</b> reverses the last edit. <b>Redo</b> reapplies it until you make another edit. Saving keeps this history. <b>Undo All</b> restores the session as it was when opened, including reversing saved edits. This clears both histories. Save again to write the restored state.</p>
@@ -54,7 +55,7 @@
 
 <h2>Settings</h2>
 <p>Choose <b>Edit &gt; Settings</b>. <b>Apply</b> saves preferences and keeps the dialog open. <b>OK</b> saves and closes. <b>Cancel</b> drops unapplied changes.</p>
-<p><b>General.</b> Browse for another session, then apply to open it. The last successful choice becomes the startup file.</p>
+<p><b>General.</b> Browse for another session, then apply to open it. The last successful choice becomes the startup file. If you also changed preferences, apply those first, then click Apply or OK again to open the selected file.</p>
 <p><b>Appearance.</b> Choose System default, Light or Dark and a system or custom font size (10 to 24 points). Restore Default Layout resets placement, dividers and widths while keeping your theme and column visibility.</p>
 <p><b>Logging.</b> Choose OFF, ERROR, WARN, INFO or DEBUG. ERROR is the default. Increase detail temporarily to investigate a problem. File size and count default to 5 MB and 5 files. Use Open Log Folder to find them.</p>
 <p><b>Restore Defaults</b> resets preferences after confirmation. Settings are stored separately from session edits in link-manager.ini beside the application. If editing it manually, close Link Manager first. Changes load at startup.</p>

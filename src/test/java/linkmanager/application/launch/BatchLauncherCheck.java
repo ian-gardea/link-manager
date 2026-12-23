@@ -14,6 +14,7 @@ public final class BatchLauncherCheck implements TargetLauncher {
     private final CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
     private CompletableFuture<Void> exit = new CompletableFuture<>();
     private CompletableFuture<Integer> result = new CompletableFuture<>();
+    private CountDownLatch creating, resume, closed;
 
     @Override public Optional<CompletionStage<Void>> dispatch(LinkTarget target) throws IOException {
         calls.add(target.value);
@@ -31,12 +32,23 @@ public final class BatchLauncherCheck implements TargetLauncher {
 
     @Override public ConsoleBatch console() {
         calls.add("console");
+        if (creating != null) {
+            creating.countDown();
+            try {
+                if (!resume.await(5, TimeUnit.SECONDS)) throw new AssertionError("Blocked activation");
+            } catch (InterruptedException ignored) {
+                // Model a platform call which still returns a channel after shutdown.
+            }
+        }
         return new ConsoleBatch() {
             public CompletionStage<Integer> submit(String name, CommandTarget command) {
                 calls.add(command.value);
                 return result;
             }
-            public void close() { calls.add("end"); }
+            public void close() {
+                calls.add("end");
+                if (closed != null) closed.countDown();
+            }
         };
     }
 
@@ -61,6 +73,11 @@ public final class BatchLauncherCheck implements TargetLauncher {
         Link slow = new Link("s", "Slow", new PathTarget("slow"));
         try (BatchLauncher launcher = new BatchLauncher(this, events::add, Runnable::run)) {
             launcher.activate("one");
+            launcher.run(Arrays.asList(new Link("bad", "Invalid", new WebTarget("file:///sample.txt")),
+                    new Link("good", "Good", new WebTarget("example.com"))));
+            expect("1 accepted, 1 failed");
+            assert calls.equals(Collections.singletonList("example.com"));
+            calls.clear();
             List<Link> links = new ArrayList<>(Arrays.asList(d,c,e,a,f,b));
             launcher.run(links);
             links.clear();
@@ -107,8 +124,32 @@ public final class BatchLauncherCheck implements TargetLauncher {
         }
     }
 
+    private void duringCreation(String generation) throws Exception {
+        creating = new CountDownLatch(1);
+        resume = new CountDownLatch(1);
+        closed = new CountDownLatch(1);
+        BatchLauncher launcher = new BatchLauncher(this, events::add, Runnable::run);
+        try {
+            launcher.activate("original");
+            launcher.run(Collections.singletonList(new Link("c", "Test", new CommandTarget("command"))));
+            assert creating.await(3, TimeUnit.SECONDS);
+            if (generation == null) launcher.close();
+            else launcher.activate(generation);
+            resume.countDown();
+            assert closed.await(3, TimeUnit.SECONDS);
+            assert calls.equals("original".equals(generation) ? Arrays.asList("console", "command", "end")
+                    : Arrays.asList("console", "end")) : calls;
+        } finally {
+            resume.countDown();
+            launcher.close();
+        }
+    }
+
     /** Run mixed batches with assertions enabled and no external processes. */
     public static void main(String[] args) throws Exception {
+        for (String generation : new String[]{"new", "open", null, "original"}) {
+            new BatchLauncherCheck().duringCreation(generation);
+        }
         try (BatchLauncherCheck check = new BatchLauncherCheck()) {
             check.exercise();
         }

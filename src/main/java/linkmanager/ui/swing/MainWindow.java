@@ -284,7 +284,19 @@ public final class MainWindow extends JFrame {
     /** The modal dialog holds the editing gate. Serialize preference publication with pending drags. */
     void applySettings(SettingsDialog dialog, Path path, LogSettings next, Appearance style,
             boolean reset, boolean all, boolean close) {
-        boolean open = !manager.path().equals(path);
+        boolean replacement = !manager.path().equals(path);
+        boolean changed = reset || logging.level != next.level || logging.sizeMB != next.sizeMB
+                || logging.files != next.files || appearance.theme != style.theme || appearance.points != style.points;
+        boolean staged = replacement && changed;
+        if (staged && JOptionPane.showOptionDialog(dialog,
+                "Preferences and session changes are saved separately.\n"
+                + "Apply preferences now, then click Apply or OK again to open the selected session?",
+                "Settings", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null,
+                new String[]{"Apply preferences first", "Cancel"}, "Cancel") != 0) {
+            dialog.completed(path, false, null, true);
+            return;
+        }
+        boolean open = replacement && !staged;
         SessionEditor.Revision revision = editor.revision();
         Decision decision = open ? decide(Action.OPEN, dialog) : Decision.CLEAN;
         if (decision == Decision.CANCEL) {
@@ -297,10 +309,12 @@ public final class MainWindow extends JFrame {
         WindowLayout target = reset ? WindowLayout.DEFAULT.withColumns(all || layout.showType,
                 all || layout.showTarget, WindowLayout.DEFAULT.nameWidth, WindowLayout.DEFAULT.typeWidth) : layout;
         busy = true;
-        if (pendingLayout != null) pendingLayout.cancel(false);
+        if (open) {
+            guardSwitch();
+        } else if (pendingLayout != null) pendingLayout.cancel(false);
         settingsWorker.execute(new SwingWorker<Boolean, Void>() {
             @Override protected Boolean doInBackground() throws Exception {
-                if (open && !executeFile(Action.OPEN, revision, decision, prompts)) return false;
+                if (open) return executeFile(Action.OPEN, revision, decision, prompts);
                 try {
                     preferences.save(repair ? null : logging, next, savedLayout, target,
                             repair ? null : appearance, style);
@@ -316,6 +330,11 @@ public final class MainWindow extends JFrame {
                 try {
                     if (!get()) {
                         dialog.completed(manager.path(), false, null);
+                        return;
+                    }
+                    if (open) {
+                        dialog.completed(manager.path(), close, null);
+                        dialog.applied();
                         return;
                     }
                     repair = false;
@@ -346,12 +365,12 @@ public final class MainWindow extends JFrame {
                         panes.doLayout();
                         rememberWindow();
                     }
-                    dialog.completed(manager.path(), close, null);
+                    dialog.completed(path, close && !staged, null, staged);
                     dialog.applied();
                 } catch (Exception failure) {
                     Throwable cause = failure instanceof ExecutionException ? failure.getCause() : failure;
                     saveLayout(layout);
-                    dialog.completed(manager.path(), false, cause);
+                    dialog.completed(staged ? path : manager.path(), false, cause, staged);
                 }
             }
         });
@@ -596,7 +615,9 @@ public final class MainWindow extends JFrame {
     void undo(boolean all) {
         if (historyBlocked() || !editor.canUndo()) return;
         consecutive = false;
-        if (all && JOptionPane.showConfirmDialog(this, "Restore the session from when the session opened?",
+        if (all && JOptionPane.showConfirmDialog(this, "Restore the session as it was when opened?\n"
+                + "This permanently clears both Undo and Redo histories and cannot be undone.\n"
+                + "Use Save to write the restored session to disk.",
                 "Undo All", JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) {
             return;
         }
@@ -627,6 +648,17 @@ public final class MainWindow extends JFrame {
         return !save && answer == 1 ? Decision.DISCARD : Decision.CANCEL;
     }
 
+    /** Modal dialogs still process queued folder imports on the event thread. */
+    private void guardSwitch() {
+        switching = true;
+        edit.setEnabled(false);
+        run.setEnabled(false);
+        delete.setEnabled(false);
+        deleteSections.setEnabled(false);
+        mergeSections.setEnabled(false);
+        linkLists.forEach(list -> list.setEnabled(false));
+    }
+
     /** One gate for menu accelerators and window closing, including nested modal event loops. */
     void request(Action action) {
         if (busy) {
@@ -642,17 +674,11 @@ public final class MainWindow extends JFrame {
             return;
         }
         // A regular save may overlap later edits. Switching sessions invalidates the entire view.
-        switching = action != Action.SAVE;
         SessionPrompts dialogs = new SessionPrompts(
                 this, manager.path().getParent(), fileDialogs.apply(this), log);
-        if (switching) {
-            edit.setEnabled(false);
-            run.setEnabled(false);
-            delete.setEnabled(false);
-            deleteSections.setEnabled(false);
-            mergeSections.setEnabled(false);
+        if (action != Action.SAVE) {
+            guardSwitch();
             setEnabled(false);
-            linkLists.forEach(list -> list.setEnabled(false));
         }
         // Perform file work off the event thread. The completion callback restores controls on every exit path.
         new SwingWorker<Boolean, Void>() {

@@ -69,13 +69,20 @@ final class SessionEditingController {
                 JList<?> list = (JList<?>) ((JScrollPane) tabs.getSelectedComponent()).getViewport().getView();
                 list.setValueIsAdjusting(true);
                 list.clearSelection();
-                for (int i = 0; i < list.getModel().getSize(); i++) {
-                    if (links.contains(((SessionRow) list.getModel().getElementAt(i)).link)) list.addSelectionInterval(i,i);
-                }
+                selectMoved(list, links);
                 list.setValueIsAdjusting(false);
                 list.ensureIndexIsVisible(list.getSelectedIndex());
                 list.requestFocusInWindow();
             }
+        }
+    }
+
+    /** Equal anonymous rows can represent separate launch targets. */
+    static void selectMoved(JList<?> list, List<Link> links) {
+        Set<String> keys = links.stream().map(link -> link.entryKey).collect(Collectors.toSet());
+        for (int i = 0; i < list.getModel().getSize(); i++) {
+            Link row = ((SessionRow) list.getModel().getElementAt(i)).link;
+            if (row != null && keys.contains(row.entryKey)) list.addSelectionInterval(i, i);
         }
     }
 

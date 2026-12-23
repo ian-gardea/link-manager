@@ -107,10 +107,15 @@ public final class LegacySessionV1 implements SessionStorage.Legacy {
             } catch (IllegalArgumentException malformed) {
                 throw new IOException("Invalid encoded command for " + name, malformed);
             }
-            if (!target.startsWith("COMMAND:") || target.indexOf('\uFFFD') >= 0) {
+            String marker = "COMMAND:";
+            if (!target.regionMatches(true, 0, marker, 0, marker.length()) || target.indexOf('\uFFFD') >= 0) {
                 throw new IOException("Invalid legacy command for " + name);
             }
-            target = target.substring("COMMAND:".length());
+            // 1.0 separates the marker with one space. Keep any further whitespace in the command.
+            int start = marker.length();
+            if (target.startsWith(" ", start)) start++;
+            target = target.substring(start);
+            if (target.trim().isEmpty()) throw new IOException("Empty legacy command for " + name);
             kind = "CMD";
         } else {
             throw new IOException("Unsupported or conflicting legacy target for " + name + " (" + type + ")");

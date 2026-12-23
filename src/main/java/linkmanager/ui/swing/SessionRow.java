@@ -1,8 +1,6 @@
 package linkmanager.ui.swing;
 
 import javax.swing.DefaultListModel;
-import linkmanager.application.launch.WindowsCommandLine;
-import linkmanager.model.target.ApplicationTarget;
 import linkmanager.model.Link;
 import linkmanager.model.LinkProjection;
 import linkmanager.model.Section;
@@ -18,12 +16,7 @@ final class SessionRow {
     SessionRow(Section section, Link link) {
         this.section = section;
         this.link = link;
-        if (link != null && link.target instanceof ApplicationTarget) {
-            ApplicationTarget app = (ApplicationTarget) link.target;
-            targetText = WindowsCommandLine.format(app.value, app.arguments);
-        } else {
-            targetText = link == null ? "" : link.target.value;
-        }
+        targetText = link == null ? "" : link.target.displayText();
     }
 
     /** Manual insertion anchor for this projected row. */

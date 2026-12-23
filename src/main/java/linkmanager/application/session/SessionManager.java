@@ -24,13 +24,18 @@ public final class SessionManager implements AutoCloseable {
         this.recovery = recovery;
     }
 
+    /** Keep the selected alias with this editor, even when a previous handle is reused. */
+    private static SessionEditor.SaveAction saveAt(Session session, Path selected) {
+        return (tabs, generation, revision) -> session.save(tabs, generation, revision, selected);
+    }
+
     /** Open an existing alternative and remember it only after ownership and validation succeed. */
     public void open(Path selected) throws IOException {
         if (!selected.isAbsolute()) {
             throw new IOException("Select an absolute session path: " + selected);
         }
         if (active != null && active.owns(selected)) {
-            SessionEditor reopened = new SessionEditor(active.reload(), active::save);
+            SessionEditor reopened = new SessionEditor(active.reload(), saveAt(active, selected));
             attach(active, reopened, selected, true);
             editor = reopened;
             path = selected;
@@ -70,7 +75,7 @@ public final class SessionManager implements AutoCloseable {
             return false;
         }
         worker.stop();
-        SessionEditor next = new SessionEditor(target.initialTabs(), target::save, generation);
+        SessionEditor next = new SessionEditor(target.initialTabs(), saveAt(target, selected), generation);
         worker = capture(next);
         publish(selected, target, next);
         materialize();
@@ -97,7 +102,7 @@ public final class SessionManager implements AutoCloseable {
 
     /** Transfer an already owned and validated startup selection without a close/reopen interval. */
     void adopt(Path selected, Session candidate, boolean remember) throws IOException {
-        SessionEditor next = new SessionEditor(candidate.initialTabs(), candidate::save);
+        SessionEditor next = new SessionEditor(candidate.initialTabs(), saveAt(candidate, selected));
         attach(candidate, next, selected, remember);
         publish(selected, candidate, next);
     }

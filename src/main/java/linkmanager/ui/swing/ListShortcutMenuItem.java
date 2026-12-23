@@ -1,7 +1,7 @@
 package linkmanager.ui.swing;
 
 import java.awt.event.KeyEvent;
-import javax.swing.JList;
+import javax.swing.JComponent;
 import javax.swing.JMenuItem;
 import javax.swing.KeyStroke;
 
@@ -9,10 +9,10 @@ import javax.swing.KeyStroke;
 final class ListShortcutMenuItem extends JMenuItem {
     private static final long serialVersionUID = 194527136018189998L;
 
-    private final JList<?> focusList;
+    private final JComponent focusList;
 
     /** Creates an item with the given label. A null list uses normal popup menu key handling. */
-    ListShortcutMenuItem(String label, JList<?> focusList) {
+    ListShortcutMenuItem(String label, JComponent focusList) {
         super(label);
         this.focusList = focusList;
     }

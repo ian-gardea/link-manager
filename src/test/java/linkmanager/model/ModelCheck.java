@@ -37,6 +37,13 @@ public final class ModelCheck {
         assert section.links.equals(links);
         assert LinkProjection.visibleLinks(tab.withSort("TARGET"), section)
                 .equals(Arrays.asList(links.get(1), links.get(0), links.get(2), links.get(3)));
+        Link z = new Link("z", "Z", new ApplicationTarget("a.exe", Arrays.asList("z"), null));
+        Link a = new Link("a", "A", new ApplicationTarget("a.exe", Arrays.asList("A"), null));
+        Link tiedA = new Link("aa", "a", new ApplicationTarget("A.exe", Arrays.asList("a"), "work"));
+        Section commands = new Section("apps", "Apps", Arrays.asList(z, a, tiedA));
+        assert a.target.displayText().equals("\"a.exe\" \"A\"");
+        assert LinkProjection.visibleLinks(tab.withSort("TARGET"), commands).equals(Arrays.asList(a, tiedA, z));
+        assert LinkProjection.visibleLinks(tab.withSort("CUSTOM"), commands).get(0) == z;
         List<Tab> source = new ArrayList<>(Collections.singletonList(tab));
         SessionSnapshot snapshot = new SessionSnapshot(source);
         source.clear();

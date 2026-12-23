@@ -12,6 +12,7 @@ import java.nio.file.FileAlreadyExistsException;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.util.Arrays;
+import linkmanager.application.port.SessionLimits;
 
 /** One synchronous, non-inheritable Windows disk handle. Confine to serialized storage operations. */
 public final class SessionFileLock implements AutoCloseable {
@@ -175,9 +176,7 @@ public final class SessionFileLock implements AutoCloseable {
         verify();
         LongByReference size = new LongByReference();
         check(api.GetFileSizeEx(handle, size), "Get length");
-        if (size.getValue() < 0 || size.getValue() > Integer.MAX_VALUE - 8) {
-            throw new IOException(path + ": session too large.");
-        }
+        SessionLimits.checkBytes(size.getValue());
         byte[] data = new byte[(int) size.getValue()];
         check(api.SetFilePointerEx(handle, 0, null, 0), "Seek");
         IntByReference count = new IntByReference();
@@ -197,6 +196,7 @@ public final class SessionFileLock implements AutoCloseable {
 
     /** A short native write is always a failure, even if the partial image parses. */
     public void writeVerified(byte[] data, WriteProbe probe) throws IOException {
+        SessionLimits.checkBytes(data.length);
         verify();
         probe.at("before-write");
         check(api.SetFilePointerEx(handle, 0, null, 0), "Seek");

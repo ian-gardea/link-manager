@@ -220,7 +220,12 @@ final class SettingsDialog extends JDialog {
 
     /** Reconcile the active path after the worker returns and keep failures visible for correction. */
     void completed(Path active, boolean close, Throwable failure) {
-        currentSession = active;
+        completed(active, close, failure, false);
+    }
+
+    /** Keep a staged session choice separate from the last verified session. */
+    void completed(Path active, boolean close, Throwable failure, boolean staged) {
+        if (!staged) currentSession = active;
         select(active);
         working(false);
         if (failure != null) {
@@ -233,6 +238,7 @@ final class SettingsDialog extends JDialog {
     /** Mark the submitted preferences as applied for subsequent edits. */
     void applied() {
         reset = all = false;
-        status.setText("Settings applied.");
+        status.setText(selected.equals(currentSession) ? "Settings applied."
+                : "Preferences saved. Apply again to open the selected session.");
     }
 }

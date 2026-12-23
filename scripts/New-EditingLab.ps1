@@ -42,7 +42,11 @@ $sources = (Get-ChildItem -LiteralPath "$repo\src\main\java" -Recurse -Filter *.
 & $javac -encoding UTF-8 -cp $cp -d $classes $sources
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed. Do not use this run.' }
 Copy-Item -LiteralPath "$repo\src\main\resources\link-manager.ini" -Destination $classes
+Copy-Item -LiteralPath "$repo\src\main\resources\instructions.html","$repo\LICENSE" -Destination $classes
 $utf8 = New-Object System.Text.UTF8Encoding($false)
+$pom = [xml](Get-Content -LiteralPath "$repo\pom.xml" -Raw)
+$version = [IO.File]::ReadAllText("$repo\src\main\filtered\version.txt").Replace('${project.version}', $pom.project.version)
+[IO.File]::WriteAllText("$classes\version.txt", $version, $utf8)
 function Write-LabText([string]$relative, [string]$content) {
     [IO.File]::WriteAllText((Join-Path $base $relative), $content, $utf8)
 }

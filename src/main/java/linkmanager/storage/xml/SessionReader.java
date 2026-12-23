@@ -5,15 +5,12 @@ import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
-import javax.xml.XMLConstants;
-import javax.xml.parsers.DocumentBuilderFactory;
-import javax.xml.parsers.ParserConfigurationException;
+import linkmanager.application.session.SessionValidator;
 import linkmanager.model.Link;
 import linkmanager.model.Section;
 import linkmanager.model.Tab;
 import org.w3c.dom.Element;
 import org.w3c.dom.Node;
-import org.xml.sax.SAXException;
 
 /** Reads the tabs, sections, and links of a version 2 session without modifying the file. */
 public final class SessionReader {
@@ -21,7 +18,7 @@ public final class SessionReader {
     /** Classify a reserved file once, returning legacy input only when conversion needs consent. */
     public static LegacySessionV1 inspect(InputStream input, java.util.function.Consumer<List<Tab>> current)
             throws IOException {
-        Element document = root(input);
+        Element document = BoundedSessionXml.root(input);
         if ("Session".equals(document.getTagName()) && !document.hasAttribute("version")) {
             return new LegacySessionV1(document);
         }
@@ -34,23 +31,7 @@ public final class SessionReader {
 
     /** Decode a supplied snapshot. The caller owns and closes the stream. */
     public static List<Tab> read(InputStream input) throws IOException {
-        return decode(root(input));
-    }
-
-    /** Both recognized versions use the same hardened document parser. */
-    private static Element root(InputStream input) throws IOException {
-        try {
-            DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
-            factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);
-            factory.setFeature("http://apache.org/xml/features/disallow-doctype-decl", true);
-            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-            factory.setAttribute(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-            factory.setXIncludeAware(false);
-
-            return factory.newDocumentBuilder().parse(input).getDocumentElement();
-        } catch (ParserConfigurationException | SAXException | IllegalArgumentException failure) {
-            throw new IOException(failure.getMessage(), failure);
-        }
+        return decode(BoundedSessionXml.root(input));
     }
 
     /** Reject unrecognized structures instead of silently dropping entries on the next save. */
@@ -138,7 +119,15 @@ public final class SessionReader {
             if (!type.matches("WEB|PATH|CMD") || target.getTextContent().trim().isEmpty()) {
                 throw new IOException("Invalid target for link " + name);
             }
-            return new Link(id, name, type, target.getTextContent(), Collections.emptyList(), null);
+            Link row = new Link(id, name, type, target.getTextContent(), Collections.emptyList(), null);
+            if ("WEB".equals(type)) {
+                try {
+                    SessionValidator.validateTarget(row.target);
+                } catch (IllegalArgumentException invalid) {
+                    throw new IOException("Expected an HTTP or HTTPS address for link " + name);
+                }
+            }
+            return row;
         }
 
         requireChildren(target, "executable", "arg", "workingDirectory");
