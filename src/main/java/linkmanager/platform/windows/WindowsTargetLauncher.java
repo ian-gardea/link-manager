@@ -145,7 +145,7 @@ public final class WindowsTargetLauncher implements TargetLauncher {
             info.size = info.size();
             info.mask = 0x440 | 0x100; // NOCLOSEPROCESS, FLAG_NO_UI, NOASYNC
             info.verb = new WString("open");
-            String file = target instanceof PathTarget ? resolve(target.value) : target.value;
+            String file = target instanceof PathTarget ? resolve(target.value) : WebTarget.address(target.value);
             info.file = new WString(file);
             info.show = 1;
             Ole ole = Native.load("ole32", Ole.class);

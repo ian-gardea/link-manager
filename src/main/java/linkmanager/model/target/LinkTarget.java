@@ -9,7 +9,7 @@ public abstract class LinkTarget {
 
     /** Suggest a kind for new input only. Shell commands require explicit selection. */
     public static Kind infer(String value) {
-        String lower = value.toLowerCase(java.util.Locale.ROOT);
+        String lower = WebTarget.address(value).toLowerCase(java.util.Locale.ROOT);
         if (lower.startsWith("https://") || lower.startsWith("http://")) return Kind.WEB;
         return lower.endsWith(".exe") ? Kind.APP : Kind.PATH;
     }

@@ -81,15 +81,19 @@ final class SessionTransferHandler extends TransferHandler {
             String value = line.trim();
             if (value.isEmpty()) continue;
             LinkTarget target = WindowsCommandLine.inferTarget(value, null);
-            links.add(new Link(UUID.randomUUID().toString(), target.value, target));
+            links.add(droppedLink(target));
         }
         return links;
     }
 
+    private static Link droppedLink(LinkTarget target) {
+        String name = LinkNames.suggest(target.kind, target.value);
+        return new Link(UUID.randomUUID().toString(), name, target);
+    }
+
     private static Link fileLink(Path path) {
         String value = path.toAbsolutePath().toString();
-        return new Link(UUID.randomUUID().toString(), path.getFileName().toString(),
-                LinkTarget.infer(value).name(), value, Collections.emptyList(), null);
+        return droppedLink(LinkTarget.of(LinkTarget.infer(value).name(), value, Collections.emptyList(), null));
     }
 
     /** Enumerate immediate regular files on a worker, never following directory links. */

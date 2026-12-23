@@ -3,6 +3,7 @@ package linkmanager.application.session;
 import linkmanager.model.Link;
 import linkmanager.model.target.ApplicationTarget;
 import linkmanager.model.target.LinkTarget;
+import linkmanager.model.target.WebTarget;
 
 /** Validates user input without accessing link targets. */
 public final class SessionValidator {
@@ -36,7 +37,7 @@ public final class SessionValidator {
         String target = name(value.value);
         switch (value.kind) {
             case WEB:
-                java.net.URI uri = java.net.URI.create(target);
+                java.net.URI uri = java.net.URI.create(WebTarget.address(target));
                 if (uri.getHost() == null || !("http".equalsIgnoreCase(uri.getScheme())
                         || "https".equalsIgnoreCase(uri.getScheme())) || uri.getPort() > 65535) {
                     throw new IllegalArgumentException("Enter an HTTP or HTTPS address with a host.");

@@ -110,16 +110,22 @@ final class SessionEditingController {
 
     /** Prepare exactly the conversions that can be saved without editing the target. */
     static List<LinkTarget> availableTargets(LinkTarget old) {
+        // A bare hostname can also pass Windows path validation.
+        if (old.kind == LinkTarget.Kind.WEB && LinkTarget.infer(old.value) == LinkTarget.Kind.WEB) {
+            return Collections.singletonList(old);
+        }
         List<LinkTarget> choices = new ArrayList<>();
         for (LinkTarget.Kind kind : LinkTarget.Kind.values()) {
             if (kind == old.kind) {
                 choices.add(old);
                 continue;
             }
+            if (kind == LinkTarget.Kind.CMD && LinkTarget.infer(old.value) != LinkTarget.Kind.APP) continue;
             try {
                 LinkTarget candidate = kind == LinkTarget.Kind.APP && old.kind == LinkTarget.Kind.CMD
                         ? WindowsCommandLine.parse(old.value, null)
                         : LinkTarget.of(kind.name(), old.value, Collections.emptyList(), null);
+                if (kind == LinkTarget.Kind.APP && LinkTarget.infer(candidate.value) != LinkTarget.Kind.APP) continue;
                 SessionValidator.validateTarget(candidate);
                 choices.add(candidate);
             } catch (IllegalArgumentException invalid) {

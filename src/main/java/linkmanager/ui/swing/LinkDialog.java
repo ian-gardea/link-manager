@@ -19,18 +19,51 @@ final class LinkDialog {
     private final JComboBox<String> type = new JComboBox<>(new String[]{"PATH","WEB","APP","CMD"});
     private final DefaultListModel<String> arguments = new DefaultListModel<>();
     private final JList<String> list = new JList<>(arguments);
-    private boolean automatic;
+    private boolean explicitCommand;
+    private String currentType;
     private boolean updating;
-    private Runnable updateFields;
-    private ApplicationTarget commandConversion;
     private boolean browsing;
+    private boolean suggestName;
+    private boolean settingName;
+
+    private static void onChange(JTextComponent field, Runnable action) {
+        field.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent event) { action.run(); }
+            public void removeUpdate(DocumentEvent event) { action.run(); }
+            public void changedUpdate(DocumentEvent event) { action.run(); }
+        });
+    }
+
+    private String targetName() {
+        String value = target.getText().trim();
+        if (value.isEmpty()) return "";
+        try {
+            LinkTarget.Kind kind = LinkTarget.Kind.valueOf(currentType);
+            if (kind == LinkTarget.Kind.APP || kind == LinkTarget.Kind.CMD) {
+                value = WindowsCommandLine.parse(value, null).value;
+            }
+            return LinkNames.suggest(kind, value);
+        } catch (IllegalArgumentException incomplete) {
+            return "";
+        }
+    }
+
+    private void updateName() {
+        if (!suggestName) return;
+        settingName = true;
+        try {
+            name.setText(targetName());
+        } finally {
+            settingName = false;
+        }
+    }
 
     /** Interpret a full replacement while leaving partial edits and manual overrides alone. */
     private final class TargetPaste extends DocumentFilter {
         @Override public void replace(FilterBypass bypass, int offset, int length, String text,
                 AttributeSet attributes) throws BadLocationException {
             if (!updating && text != null && text.length() > 1 && offset == 0 && length == bypass.getDocument().getLength()
-                    && (automatic || "APP".equals(type.getSelectedItem()))) {
+                    && !explicitCommand) {
                 LinkTarget parsed;
                 try {
                     parsed = WindowsCommandLine.inferTarget(text, null);
@@ -39,72 +72,73 @@ final class LinkDialog {
                     super.replace(bypass, offset, length, text, attributes);
                     return;
                 }
-                if (automatic || parsed instanceof ApplicationTarget) {
-                    updating = true;
-                    try {
-                        super.replace(bypass, offset, length, parsed.value, attributes);
-                    } finally {
-                        updating = false;
-                    }
-                    refreshTypes(parsed.kind.name());
-                    if (parsed instanceof ApplicationTarget) {
-                        List<String> incoming = ((ApplicationTarget) parsed).arguments;
-                        if (!browsing || !incoming.isEmpty()) {
-                            arguments.clear();
-                            incoming.forEach(arguments::addElement);
-                        }
-                    }
-                    return;
+                updating = true;
+                try {
+                    super.replace(bypass, offset, length, parsed.value, attributes);
+                } finally {
+                    updating = false;
                 }
+                selectInferred(parsed.kind.name());
+                updateName();
+                if (parsed instanceof ApplicationTarget) {
+                    List<String> incoming = ((ApplicationTarget) parsed).arguments;
+                    if (!browsing || !incoming.isEmpty()) {
+                        arguments.clear();
+                        incoming.forEach(arguments::addElement);
+                    }
+                }
+                return;
             }
             super.replace(bypass, offset, length, text, attributes);
         }
     }
 
     private void targetChanged() {
-        if (updating) return;
         String value = target.getText();
-        String selected = (String) type.getSelectedItem();
-        if (!value.trim().isEmpty()) {
-            try {
-                if (!automatic || "CMD".equals(selected) || !arguments.isEmpty() || !directory.getText().isEmpty()) {
-                    SessionValidator.validateTarget(LinkTarget.of(selected, value, Collections.emptyList(), null));
-                } else {
-                    selected = WindowsCommandLine.inferTarget(value, null).kind.name();
-                }
-            } catch (IllegalArgumentException incomplete) {
-                // Keep an unfinished value editable without ever inferring CMD.
-                selected = LinkTarget.infer(value).name();
+        if (value.trim().isEmpty()) return;
+        try {
+            LinkTarget inferred = WindowsCommandLine.inferTarget(value, null);
+            if (inferred.kind == LinkTarget.Kind.WEB || !"CMD".equals(currentType)) {
+                selectInferred(inferred.kind.name());
             }
+        } catch (IllegalArgumentException incomplete) {
+            // Wait for the closing quote before reinterpreting a command line.
         }
-        refreshTypes(selected);
     }
 
-    private void refreshTypes(String selected) {
-        String value = target.getText();
-        String previous = (String) type.getSelectedItem();
-        if ("APP".equals(previous) && !"APP".equals(selected)) arguments.clear();
-        DefaultComboBoxModel<String> choices = new DefaultComboBoxModel<>();
-        commandConversion = null;
-        if (value.trim().isEmpty()) {
-            for (LinkTarget.Kind kind : LinkTarget.Kind.values()) choices.addElement(kind.name());
-        } else {
-            LinkTarget current = LinkTarget.of(selected, value, Collections.emptyList(), null);
-            for (LinkTarget candidate : SessionEditingController.availableTargets(current)) {
-                choices.addElement(candidate.kind.name());
-                if (current.kind == LinkTarget.Kind.CMD && candidate instanceof ApplicationTarget) {
-                    commandConversion = (ApplicationTarget) candidate;
-                }
-            }
-        }
-        choices.setSelectedItem(selected);
+    private void selectInferred(String selected) {
+        if (selected.equals(currentType)) return;
+        explicitCommand = false;
         updating = true;
         try {
-            type.setModel(choices);
+            type.setSelectedItem(selected);
         } finally {
             updating = false;
         }
-        if (!selected.equals(previous)) updateFields.run();
+    }
+
+    /** A manual choice keeps the value only when the inline editor permits that conversion. */
+    private void changeType(String selected) {
+        explicitCommand = "CMD".equals(selected);
+        String value = target.getText();
+        if (value.isEmpty() || selected.equals(currentType)) return;
+        if ("WEB".equals(selected) && LinkTarget.infer(value) == LinkTarget.Kind.WEB) return;
+        LinkTarget current = LinkTarget.of(currentType, value, Collections.emptyList(), null);
+        LinkTarget converted = SessionEditingController.availableTargets(current).stream()
+                .filter(candidate -> candidate.kind.name().equals(selected))
+                .findFirst().orElse(null);
+        updating = true;
+        try {
+            if (converted == null) {
+                target.setText("");
+            } else if (converted instanceof ApplicationTarget) {
+                target.setText(converted.value);
+                arguments.clear();
+                ((ApplicationTarget) converted).arguments.forEach(arguments::addElement);
+            }
+        } finally {
+            updating = false;
+        }
     }
 
     private void browse(java.util.function.Consumer<String> field, int mode) {
@@ -183,46 +217,41 @@ final class LinkDialog {
         choose.addActionListener(e -> browse(directory::setText, JFileChooser.DIRECTORIES_ONLY));
         app.add(choose);
         form.add(app);
-        updateFields = () -> {
+        Runnable updateFields = () -> {
             LinkTarget.Kind kind = LinkTarget.Kind.valueOf((String) type.getSelectedItem());
             label.setText(new String[]{"File or folder","HTTP or HTTPS URL","Executable","Command text"}[kind.ordinal()]);
             app.setVisible(kind == LinkTarget.Kind.APP);
             browse.setVisible(kind == LinkTarget.Kind.PATH || kind == LinkTarget.Kind.APP);
             if (form.isShowing()) SwingUtilities.getWindowAncestor(form).pack();
         };
-        automatic = true;
-        refreshTypes((String) type.getSelectedItem());
+        currentType = (String) type.getSelectedItem();
         updateFields.run();
         type.addActionListener(e -> {
-            if (updating) return;
-            automatic = false;
             String selected = (String) type.getSelectedItem();
-            if (!"APP".equals(selected)) arguments.clear();
-            else if (commandConversion != null) {
-                ApplicationTarget converted = commandConversion;
-                updating = true;
-                try {
-                    target.setText(converted.value);
-                } finally {
-                    updating = false;
-                }
-                converted.arguments.forEach(arguments::addElement);
-            }
-            refreshTypes(selected);
+            if (!updating) changeType(selected);
+            if ("APP".equals(currentType) && !"APP".equals(selected)) arguments.clear();
+            currentType = selected;
+            if (!updating) updateName();
             updateFields.run();
         });
         ((AbstractDocument) target.getDocument()).setDocumentFilter(new TargetPaste());
-        target.getDocument().addDocumentListener(new DocumentListener() {
-            public void insertUpdate(DocumentEvent event) { targetChanged(); }
-            public void removeUpdate(DocumentEvent event) { targetChanged(); }
-            public void changedUpdate(DocumentEvent event) { targetChanged(); }
+        if (old == null) {
+            suggestName = true;
+            onChange(name, () -> {
+                if (!settingName) suggestName = false;
+            });
+        }
+        onChange(target, () -> {
+            if (updating) return;
+            targetChanged();
+            updateName();
         });
         while (JOptionPane.showConfirmDialog(parent, form, old == null ? "Add Link" : "Edit Link",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
             boolean executable = "APP".equals(type.getSelectedItem());
             try {
                 String value = target.getText();
-                if (old == null && executable) {
+                if (executable && (old == null || !value.equals(old.target.value))) {
                     LinkTarget parsed = WindowsCommandLine.inferTarget(value, null);
                     if (parsed instanceof ApplicationTarget) {
                         ApplicationTarget appTarget = (ApplicationTarget) parsed;

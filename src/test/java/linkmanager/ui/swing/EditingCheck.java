@@ -12,6 +12,7 @@ import linkmanager.application.session.*;
 import linkmanager.model.*;
 import linkmanager.model.target.ApplicationTarget;
 import linkmanager.model.target.LinkTarget;
+import linkmanager.model.target.WebTarget;
 import linkmanager.storage.ledger.RecoveryLedger;
 import linkmanager.storage.xml.SessionReader;
 import linkmanager.storage.xml.SessionWriter;
@@ -31,8 +32,11 @@ public final class EditingCheck {
                 try {
                     child(dialog, JTextField.class).setText("Tool");
                     JComboBox<?> type = child(dialog, JComboBox.class);
-                    if (command) type.setSelectedItem("CMD");
                     JTextArea value = child(dialog, JTextArea.class);
+                    if (command) {
+                        value.setText("");
+                        type.setSelectedItem("CMD");
+                    }
                     value.selectAll();
                     value.replaceSelection(PASTED);
                     assert type.getSelectedItem().equals(command ? "CMD" : "APP");
@@ -121,6 +125,7 @@ public final class EditingCheck {
         Files.createFile(folder.resolve("A.lnk"));
         List<Link> batch = SessionTransferHandler.enumerate(folder);
         assert batch.size() == 2 && batch.get(0).name.equals("A.lnk");
+        assert batch.get(1).name.equals("z ☃.txt");
         for (int i = 0; i < 300; i++) Files.createFile(folder.resolve("file " + i));
         assert SessionTransferHandler.enumerate(folder).size() == 302;
         Files.createFile(folder.resolve("Tool.EXE"));
@@ -142,6 +147,69 @@ public final class EditingCheck {
         return null;
     }
 
+    private static void suggestedName(MainWindow frame) {
+        SwingUtilities.invokeLater(() -> {
+            for (java.awt.Window window : frame.getOwnedWindows()) {
+                if (!(window instanceof JDialog) || !window.isShowing()) continue;
+                JDialog dialog = (JDialog) window;
+                try {
+                    JTextField name = child(dialog, JTextField.class);
+                    JTextArea target = child(dialog, JTextArea.class);
+                    target.setText("D:\\New Files\\report.txt");
+                    assert name.getText().equals("report.txt");
+                    target.setText("D:\\New Files\\");
+                    assert name.getText().equals("New Files");
+                    target.setText("https://example.org/path?q=test");
+                    assert name.getText().equals("example.org");
+                    child(dialog, JComboBox.class).setSelectedItem("CMD");
+                    assert name.getText().isEmpty();
+                    target.setText("ping example.org");
+                    assert name.getText().equals("ping");
+                    child(dialog, JComboBox.class).setSelectedItem("APP");
+                    target.setText(PASTED);
+                    assert name.getText().equals("Tool.exe");
+                    name.setText("My shortcut");
+                    target.setText("D:\\Different.exe");
+                    assert name.getText().equals("My shortcut");
+                    dialog.getRootPane().getDefaultButton().doClick(0);
+                } finally {
+                    dialog.dispose();
+                }
+            }
+        });
+        Link added = new LinkDialog().show(frame, null);
+        assert added.name.equals("My shortcut") && added.target.value.equals("D:\\Different.exe");
+    }
+
+    private static void enterWebAddress(MainWindow frame, Link original, String address, boolean paste) {
+        SwingUtilities.invokeLater(() -> {
+            for (java.awt.Window window : frame.getOwnedWindows()) {
+                if (!(window instanceof JDialog) || !window.isShowing()) continue;
+                JDialog dialog = (JDialog) window;
+                try {
+                    JTextArea target = child(dialog, JTextArea.class);
+                    JComboBox<?> type = child(dialog, JComboBox.class);
+                    assert "PATH".equals(type.getSelectedItem());
+                    target.selectAll();
+                    if (paste) target.replaceSelection(address);
+                    else {
+                        target.replaceSelection("");
+                        for (char c : address.toCharArray()) target.append(String.valueOf(c));
+                    }
+                    assert "WEB".equals(type.getSelectedItem());
+                    type.setSelectedItem("WEB");
+                    assert address.equals(target.getText());
+                    dialog.getRootPane().getDefaultButton().doClick(0);
+                } finally {
+                    dialog.dispose();
+                }
+            }
+        });
+        Link result = new LinkDialog().show(frame, original);
+        assert result != null && result.target.equals(new WebTarget(address));
+        assert result.name.equals(original == null ? "www.example.org" : original.name);
+    }
+
     private static void targetChoices(MainWindow frame, Link original) {
         String initialType = original == null ? "PATH" : original.target.kind.name();
         String path = "C:\\Program Files\\Example\\Example.txt";
@@ -157,33 +225,46 @@ public final class EditingCheck {
                     assert name.isEditable() && name.getText().equals(original == null ? "" : original.name);
                     assert initialType.equals(type.getSelectedItem());
                     assert value.getText().equals(initialValue);
-                    assert type.getItemCount() == ("WEB".equals(initialType) ? 2 : 3);
+                    assert type.getItemCount() == 4;
                     if ("CMD".equals(initialType)) {
                         value.insert("new ", 5);
+                        value.append(" C:\\Temp\\file.txt");
                         assert "CMD".equals(type.getSelectedItem());
                     }
+                    value.setText("D:\\New Files\\report.txt");
+                    assert "PATH".equals(type.getSelectedItem());
+                    type.setSelectedItem("APP");
+                    assert "APP".equals(type.getSelectedItem()) && value.getText().isEmpty();
+                    value.setText("D:\\New Files");
+                    assert "PATH".equals(type.getSelectedItem());
+                    type.setSelectedItem("WEB");
+                    assert value.getText().isEmpty();
                     value.setText("HTTPS://example.org/tool.exe");
-                    assert "WEB".equals(type.getSelectedItem());
-                    assert type.getItemCount() == 2 && "CMD".equals(type.getItemAt(1));
+                    assert "WEB".equals(type.getSelectedItem()) && type.getItemCount() == 4;
                     type.setSelectedItem("PATH");
-                    assert "WEB".equals(type.getSelectedItem());
-                    value.setText("tool.EXE");
+                    assert "PATH".equals(type.getSelectedItem()) && value.getText().isEmpty();
+                    for (char c : "tool.EXE".toCharArray()) value.append(String.valueOf(c));
                     assert "APP".equals(type.getSelectedItem());
-                    assert type.getItemCount() == 3 && "PATH".equals(type.getItemAt(0));
                     type.setSelectedItem("PATH");
                     assert value.getText().equals("tool.EXE");
                     value.setText("another.exe");
-                    assert "PATH".equals(type.getSelectedItem());
+                    assert "APP".equals(type.getSelectedItem());
                     value.setText("https://example.org/");
-                    assert "WEB".equals(type.getSelectedItem()) && type.getItemCount() == 2;
-                    value.setText("");
-                    assert type.getItemCount() == 4;
+                    assert "WEB".equals(type.getSelectedItem());
+                    type.setSelectedItem("CMD");
+                    assert value.getText().isEmpty() && type.getItemCount() == 4;
+                    value.replaceSelection("https://example.org/");
+                    assert "WEB".equals(type.getSelectedItem());
                     type.setSelectedItem("CMD");
                     value.setText(PASTED);
-                    assert type.getItemCount() == 2 && "CMD".equals(type.getSelectedItem());
+                    assert "CMD".equals(type.getSelectedItem()) && value.getText().equals(PASTED);
                     type.setSelectedItem("APP");
                     assert value.getText().equals(EXPECTED.value);
                     assert child(dialog, JList.class).getModel().getSize() == EXPECTED.arguments.size();
+                    type.setSelectedItem("WEB");
+                    assert value.getText().isEmpty();
+                    assert child(dialog, JList.class).getModel().getSize() == 0;
+                    if (original != null) assert name.getText().equals(original.name);
                     checked[0] = true;
                 } finally {
                     dialog.dispose();
@@ -230,6 +311,13 @@ public final class EditingCheck {
 
     /** Exercise the actual Swing listeners without sending global keyboard or mouse input. */
     private static void interaction(MainWindow frame, SessionEditor editor) {
+        suggestedName(frame);
+        Link savedPath = new Link("url-test", "Saved name", "PATH", "D:\\old.txt", Collections.emptyList(), null);
+        enterWebAddress(frame, savedPath, "https://example.org/a?q=1&b=2", false);
+        enterWebAddress(frame, savedPath, "  https://example.org/page  ", true);
+        enterWebAddress(frame, null, "www.example.org/page", false);
+        enterWebAddress(frame, savedPath, "example.org/page", true);
+        assert WebTarget.address(" www.example.org/page ").equals("https://www.example.org/page");
         pastedCommand(frame, null, false, false);
         pastedCommand(frame, null, true, false);
         Link website = new Link("site", "Site", "WEB", "https://example.org", Collections.emptyList(), null);
@@ -253,6 +341,18 @@ public final class EditingCheck {
         assert dropped.size() == 4 && dropped.get(0).target.equals(EXPECTED);
         assert dropped.get(1).target.kind == LinkTarget.Kind.WEB;
         assert dropped.get(2).target.equals(EXPECTED) && dropped.get(3).target.kind == LinkTarget.Kind.PATH;
+        assert dropped.get(0).name.equals("Tool.exe") && dropped.get(2).name.equals("Tool.exe");
+        assert dropped.get(1).name.equals("example.org");
+        assert dropped.get(3).name.equals("Notes.txt");
+        List<Link> addresses = SessionTransferHandler.textLinks("www.example.org\nexample.org/file.exe?x=1&y=2\nreport.pdf");
+        assert addresses.get(0).target.equals(new WebTarget("www.example.org"));
+        assert addresses.get(0).name.equals("www.example.org");
+        assert addresses.get(1).target.equals(new WebTarget("example.org/file.exe?x=1&y=2"));
+        assert addresses.get(1).name.equals("example.org");
+        assert addresses.get(2).target.kind == LinkTarget.Kind.PATH;
+        List<Link> text = SessionTransferHandler.textLinks("\"D:\\New Files\\Quarterly report.pdf\"\nplain text");
+        assert text.get(0).name.equals("Quarterly report.pdf");
+        assert text.get(1).name.equals("plain text");
         targetChoices(frame, null);
         targetChoices(frame, new Link("7", "Command", "CMD", "echo hello", Collections.emptyList(), null));
         targetChoices(frame, new Link("6", "Tool", "PATH", "C:\\tool.exe", Collections.emptyList(), null));
@@ -354,13 +454,24 @@ public final class EditingCheck {
                         0, typeX, cell.y + 2, 1, false, MouseEvent.BUTTON1));
             }
             JPopupMenu types = (JPopupMenu) MenuSelectionManager.defaultManager().getSelectedPath()[0];
-            assert find(types, "PATH").isSelected() && types.getComponentCount() == 3;
-            assert find(types, "WEB") == null && find(types, "CMD") != null;
+            assert find(types, "PATH").isSelected() && types.getComponentCount() == 1;
+            assert find(types, "APP") == null;
+            assert find(types, "WEB") == null && find(types, "CMD") == null;
+            types.setVisible(false);
+            editor.commands(0).editLink(first.section, first.link, first.link.name,
+                    new linkmanager.model.target.PathTarget("D:\\Tools\\test.EXE"));
+            list.setSelectedIndex(1);
+            for (int click = 1; click <= 2; click++) {
+                listener.mouseClicked(new MouseEvent(list, MouseEvent.MOUSE_CLICKED, 10000 + click * 800,
+                        0, typeX, cell.y + 2, 1, false, MouseEvent.BUTTON1));
+            }
+            types = (JPopupMenu) MenuSelectionManager.defaultManager().getSelectedPath()[0];
+            assert find(types, "CMD") != null && find(types, "APP") != null;
             types.setVisible(false);
             find(types, "APP").doClick(0);
             SessionRow appRow = frame.listAt(0).getModel().getElementAt(1);
             assert appRow.link.target.kind == LinkTarget.Kind.APP;
-            assert appRow.targetText.equals("\"" + first.link.target.value + "\"");
+            assert appRow.targetText.equals("\"D:\\Tools\\test.EXE\"");
             try {
                 assert SessionReader.read(new ByteArrayInputStream(SessionWriter.encode(editor.tabs()))).equals(editor.tabs());
             } catch (java.io.IOException failure) {
@@ -382,9 +493,11 @@ public final class EditingCheck {
             assert updated.targetText.equals("\"D:\\New Tools\\tool.exe\" \"--file\" \"two words\" \"\"");
             editor.undo();
             editor.undo();
+            editor.undo();
             assert !editor.hasPendingChanges();
-            String[] targets = {"https://example.org/file.exe", "D:\\Tools\\New.EXE", "D:\\Notes.txt"};
-            String[] kinds = {"WEB", "APP", "PATH"};
+            String[] targets = {"https://example.org/file.exe", "D:\\Tools\\New.EXE", "D:\\Notes.txt",
+                    "www.example.org", "example.org/file.exe", "example.org/page?q=1&b=2"};
+            String[] kinds = {"WEB", "APP", "PATH", "WEB", "WEB", "WEB"};
             for (int i = 0; i < targets.length; i++) {
                 list.setSelectedIndex(1);
                 for (int click = 1; click <= 2; click++) {
@@ -406,7 +519,7 @@ public final class EditingCheck {
                                 12000 + click * 800, 0, typeX, cell.y + 2, 1, false, MouseEvent.BUTTON1));
                     }
                     JPopupMenu webTypes = (JPopupMenu) MenuSelectionManager.defaultManager().getSelectedPath()[0];
-                    assert find(webTypes, "WEB").isSelected() && find(webTypes, "CMD") != null;
+                    assert find(webTypes, "WEB").isSelected() && find(webTypes, "CMD") == null;
                     assert find(webTypes, "PATH") == null && find(webTypes, "APP") == null;
                     webTypes.setVisible(false);
                 }
