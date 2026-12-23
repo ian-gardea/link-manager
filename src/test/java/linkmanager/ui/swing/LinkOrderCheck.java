@@ -19,6 +19,60 @@ import linkmanager.storage.xml.SessionReader;
 
 /** Standalone regression check. Run with java -ea using the main and test classes. */
 public final class LinkOrderCheck {
+    /** Exercise the same row gaps Swing reports in INSERT mode, including an empty section. */
+    private static void checkSectionMoves(Tab tab) {
+        Section first = tab.sections.get(0);
+        Section empty = tab.sections.get(1);
+        Section last = new Section("last", "Last", Collections.emptyList());
+        Tab original = tab.withSections(Arrays.asList(first, empty, last));
+        SessionEditor editor = new SessionEditor(Collections.singletonList(original), (a,b,c) -> {});
+        JList<SessionRow> list = new JList<>(SessionRow.rows(original));
+        SessionTransferHandler handler = new SessionTransferHandler(list, editor, 0);
+        editor.onChange(message -> list.setModel(SessionRow.rows(editor.tabs().get(0))));
+        list.setSelectionInterval(0, 4);
+        assert handler.createTransferable(list) == null;
+        list.setSelectionInterval(0, 3);
+        assert handler.createTransferable(list) != null;
+        handler.exportDone(list, null, 0);
+        List<SessionRow> heading = Collections.singletonList(list.getModel().getElementAt(0));
+        for (int gap = 0; gap <= 4; gap++) assert !handler.move(heading, gap);
+        List<SessionRow> middle = Collections.singletonList(list.getModel().getElementAt(4));
+        for (int gap = 1; gap <= 5; gap++) assert !handler.move(middle, gap);
+        assert !editor.canUndo();
+        assert handler.move(heading, 5);
+        Tab moved = editor.tabs().get(0);
+        assert moved.sections.equals(Arrays.asList(empty, first, last));
+        assert moved.sections.get(1) == first && moved.sort.equals("NAME");
+        editor.undo();
+        assert editor.tabs().get(0).equals(original) && !editor.canUndo();
+        editor.redo();
+        assert editor.tabs().get(0).equals(moved);
+        assert handler.move(Collections.singletonList(list.getModel().getElementAt(1)), 6);
+        assert editor.tabs().get(0).sections.equals(Arrays.asList(empty, last, first));
+        assert handler.move(Collections.singletonList(list.getModel().getElementAt(2)), 0);
+        assert editor.tabs().get(0).sections.equals(Arrays.asList(first, empty, last));
+    }
+
+    private static void checkRowStyles(JList<SessionRow> list) {
+        LinkHeader header = new LinkHeader(list, ignored -> {}, ignored -> {});
+        header.showColumns(true, true);
+        SessionRowRenderer renderer = new SessionRowRenderer(header);
+        SessionRow section = list.getModel().getElementAt(0);
+        SessionRow link = list.getModel().getElementAt(1);
+        java.awt.Component title = renderer.getListCellRendererComponent(list, section, 0, false, false);
+        assert title.getFont().isBold();
+        assert !title.getBackground().equals(list.getBackground());
+        renderer.getListCellRendererComponent(list, section, 0, true, true);
+        assert title.getBackground().equals(list.getSelectionBackground());
+        for (boolean selected : new boolean[] {true, false}) {
+            renderer.getListCellRendererComponent(list, link, 1, selected, selected);
+            renderer.doLayout();
+            javax.swing.JLabel name = (javax.swing.JLabel) renderer.getComponent(0);
+            assert name.getInsets().left >= 16 && name.getInsets().left < 20;
+            assert renderer.getComponent(1).getX() == header.name.getWidth();
+        }
+    }
+
     /** Exercise list moves against stored section order and verify persisted edits after reopening. */
     public static void main(String[] args) throws Exception {
         Path program = Files.createTempDirectory("link-order");
@@ -36,6 +90,8 @@ public final class LinkOrderCheck {
                 SessionEditor editor = new SessionEditor(store.initialTabs(), store::save);
                 SwingUtilities.invokeAndWait(() -> {
                     JList<SessionRow> list = new JList<>(SessionRow.rows(editor.tabs().get(0)));
+                    checkRowStyles(list);
+                    checkSectionMoves(editor.tabs().get(0));
                     SessionTransferHandler handler = new SessionTransferHandler(list, editor, 0);
                     List<String> messages = new java.util.ArrayList<>();
                     editor.onChange(messages::add);

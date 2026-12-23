@@ -104,7 +104,8 @@ final class InlineRenameEditor extends MouseAdapter {
             }
             String name = row.link == null ? row.section.name : row.link.name;
             if (fieldIndex == 0 && (!fast || row.link == null)
-                    && e.getX() > list.getFontMetrics(font).stringWidth(name) + 8) return;
+                    && e.getX() > bounds.x + SessionRowRenderer.nameInset(row)
+                            + list.getFontMetrics(font).stringWidth(name) + 8) return;
         }
         if (fast) {
             previous = null;
@@ -148,6 +149,11 @@ final class InlineRenameEditor extends MouseAdapter {
         JTextField field = new JTextField(value);
         JLayeredPane layer = tabs.getRootPane().getLayeredPane();
         Rectangle rect = SwingUtilities.convertRectangle(component, bounds, layer);
+        if (row != null && fieldIndex == 0) {
+            int inset = SessionRowRenderer.nameInset(row);
+            rect.x += inset;
+            rect.width -= inset;
+        }
         rect.width = Math.min(layer.getWidth() - rect.x, Math.max(130, rect.width));
         rect.height = Math.max(rect.height, field.getPreferredSize().height);
         field.setBounds(rect);

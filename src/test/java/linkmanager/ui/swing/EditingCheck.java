@@ -880,6 +880,14 @@ public final class EditingCheck {
                 System.currentTimeMillis(), 0, 4, header.y + 2, 1, false, java.awt.event.MouseEvent.BUTTON1));
         assert list.getMinSelectionIndex() == 51 && list.getMaxSelectionIndex() == 101;
         assert list.getSelectedIndices().length == 51 && button.isVisible();
+        SessionTransferHandler transfer = (SessionTransferHandler) list.getTransferHandler();
+        SessionRow heading = frame.listAt(1).getModel().getElementAt(51);
+        assert transfer.move(Collections.singletonList(heading), 0);
+        assert list.getSelectedIndices().length == 51 && list.getMinSelectionIndex() == 0;
+        assert e.tabs().get(1).sections.get(0) == heading.section;
+        e.undo();
+        assert list.getSelectedIndices().length == 51 && list.getMinSelectionIndex() == 51;
+        frame.selectRange(frame.listAt(1).getModel().getElementAt(51), MainWindow.Range.SECTION, false);
         assert find(edit, "Delete Links").isEnabled();
         SessionMenuBuilder menus = new SessionMenuBuilder(frame, tabs);
         for (int hit : new int[]{51, 52}) {
@@ -933,8 +941,8 @@ public final class EditingCheck {
         long move = elapsed(start);
         start = System.nanoTime();
         List<Section> sections = e.tabs().get(1).sections;
-        e.commands(1).boundary(sections.get(2),sections.get(1).links.get(2),false);
-        long boundary = elapsed(start);
+        e.commands(1).moveSection(sections.get(2), sections.get(1));
+        long sectionMove = elapsed(start);
         start = System.nanoTime();
         e.undo();
         long undo = elapsed(start);
@@ -942,8 +950,8 @@ public final class EditingCheck {
         e.undoAll();
         long all = elapsed(start);
         tabs.setSelectedIndex(0);
-        System.out.printf("switch %d sort %d insert %d rename %d move %d boundary %d undo %d all %d%n",
-                change,sort,insert,rename,move,boundary,undo,all);
+        System.out.printf("switch %d sort %d insert %d rename %d move %d sectionMove %d undo %d all %d%n",
+                change,sort,insert,rename,move,sectionMove,undo,all);
     }
 
     /** Find a nested control by type without relying on component order at a fixed depth. */

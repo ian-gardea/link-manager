@@ -88,7 +88,7 @@
 - Provide **Name**, **Type**, **Target**, and **Custom** sort options. Click a header to sort or click the active header again to restore Custom. Target compares the displayed target value case-insensitively. Adding links, including by drag-and-drop, preserves the active sort. Switching to **Name**, **Type**, or **Target** preserves the manual order for later use.
 - Apply **Name**, **Type**, and **Target** sorting independently within each section of the link list. Section headers stay in place, and each link stays in its section.
 - **Sort by Type** orders links by target type, then by link name within each type.
-- Allow users to drag a section header to move the section boundary. Apply the active sort within the resulting sections.
+- Drag one section header within its tab to move the entire section and its links in one undoable edit. Accept only positions before, between or after complete sections that change their order. Preserve the active sort and stored link order.
 
 ### Selection and deletion
 

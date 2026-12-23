@@ -17,7 +17,7 @@ import linkmanager.model.Link;
 import linkmanager.model.target.LinkTarget;
 import linkmanager.model.Section;
 
-/** Handles local link drags in one tab on the Swing event thread. */
+/** Handles local section and link drags in one tab on the Swing event thread. */
 final class SessionTransferHandler extends TransferHandler {
     private static final long serialVersionUID = 3891833775389519044L;
 
@@ -26,6 +26,7 @@ final class SessionTransferHandler extends TransferHandler {
     private final int index;
 
     private List<SessionRow> dragged;
+    private SessionRow pressed;
     /** Record the drag's source revision so a changed projection cannot reuse stale indices. */
     private SessionEditor.Revision revision;
     private final java.util.function.Consumer<String> report;
@@ -39,6 +40,13 @@ final class SessionTransferHandler extends TransferHandler {
         this.list = list;
         this.editor = editor;
         this.index = index;
+        list.addMouseListener(new java.awt.event.MouseAdapter() {
+            @Override public void mousePressed(java.awt.event.MouseEvent event) {
+                int hit = list.locationToIndex(event.getPoint());
+                pressed = hit >= 0 && list.getCellBounds(hit, hit).contains(event.getPoint())
+                        ? list.getModel().getElementAt(hit) : null;
+            }
+        });
     }
 
     @Override
@@ -50,8 +58,13 @@ final class SessionTransferHandler extends TransferHandler {
     @Override
     protected Transferable createTransferable(JComponent source) {
         List<SessionRow> selection = list.getSelectedValuesList();
-        if (selection.isEmpty() || selection.size() > 1 && selection.stream().anyMatch(row -> row.link == null)) {
-            return null;
+        if (selection.isEmpty()) return null;
+        if (selection.stream().anyMatch(row -> row.link == null)) {
+            SessionRow heading = selection.get(0);
+            // A heading click also selects its links. Only the heading starts a section drag.
+            if (heading.link != null || (pressed != null && pressed != heading)
+                    || selection.stream().anyMatch(row -> row.section != heading.section)) return null;
+            selection = Collections.singletonList(heading);
         }
         revision = editor.revision();
         dragged = selection;
@@ -69,8 +82,10 @@ final class SessionTransferHandler extends TransferHandler {
     public boolean canImport(TransferSupport support) {
         if (!list.isEnabled() || !support.isDrop() || support.getComponent() != list) return false;
         if (dragged != null) {
-            return editor.revision() == revision && (dragged.get(0).link == null
-                    || ((JList.DropLocation) support.getDropLocation()).getIndex() > 0);
+            int gap = ((JList.DropLocation) support.getDropLocation()).getIndex();
+            SessionRow first = dragged.get(0);
+            return editor.revision() == revision && (first.link == null
+                    ? acceptsSection(first.section, gap) : gap > 0);
         }
         if (!support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)
                 && !support.isDataFlavorSupported(DataFlavor.stringFlavor)) return false;
@@ -174,16 +189,27 @@ final class SessionTransferHandler extends TransferHandler {
         }
     }
 
+    /** Only show the insertion line at a boundary that would change section order. */
+    private boolean acceptsSection(Section source, int gap) {
+        javax.swing.ListModel<SessionRow> rows = list.getModel();
+        if (gap < 0 || gap > rows.getSize()) return false;
+        if (gap < rows.getSize()) {
+            SessionRow next = rows.getElementAt(gap);
+            if (next.link != null || next.section == source) return false;
+        }
+        return gap == 0 || rows.getElementAt(gap - 1).section != source;
+    }
+
     /** Inserts before the given original row, using the preceding header to resolve membership.
      * Returns false for a no-op. Selected links keep their visible relative order.
      */
     boolean move(List<SessionRow> selection, int gap) {
         if (selection.isEmpty() || gap < 0 || gap > list.getModel().getSize()) return false;
         if (selection.size() == 1 && selection.get(0).link == null) {
-            SessionRow header = selection.get(0);
-            if (gap < list.getModel().getSize() && list.getModel().getElementAt(gap) == header) return false;
-            return editor.commands(index).boundary(header.section,
-                    gap == 0 ? null : list.getModel().getElementAt(gap - 1).item(), gap == 0);
+            Section source = selection.get(0).section;
+            if (!acceptsSection(source, gap)) return false;
+            Section before = gap == list.getModel().getSize() ? null : list.getModel().getElementAt(gap).section;
+            return editor.commands(index).moveSection(source, before);
         }
         if (gap == 0) return false;
         SessionRow previous = list.getModel().getElementAt(gap - 1);

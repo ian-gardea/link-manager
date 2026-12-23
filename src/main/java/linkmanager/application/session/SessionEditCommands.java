@@ -131,13 +131,19 @@ public final class SessionEditCommands {
         return replace(rows(), folder, linkLabel(links) + (folder == null ? " added" : " imported from " + folder));
     }
 
-    /** Move just one header to the gap following the visible predecessor. */
-    public boolean boundary(Section header, Object anchor, boolean first) {
-        if (header == anchor) return false;
-        int old = gap(header) - 1;
-        rows().remove(old);
-        rows().add(first ? 0 : gap(anchor), header);
-        return replace(rows(), null, "Section " + header.name + " moved");
+    /** Move an intact section before another section, or to the end for a null destination. */
+    public boolean moveSection(Section source, Section before) {
+        List<Section> sections = new ArrayList<>(tab.sections);
+        int from = -1;
+        int to = before == null ? sections.size() : -1;
+        for (int i = 0; i < sections.size(); i++) {
+            if (sections.get(i) == source) from = i;
+            if (sections.get(i) == before) to = i;
+        }
+        if (from < 0 || to < 0 || to == from || to == from + 1) return false;
+        sections.remove(from);
+        sections.add(to > from ? to - 1 : to, source);
+        return apply("Section " + source.name + " moved", tabs -> tabs.set(index, tab.withSections(sections)));
     }
 
     /** Delete using original memberships before any sections are rebuilt. */

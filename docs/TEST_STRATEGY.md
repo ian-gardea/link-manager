@@ -71,7 +71,7 @@ These are historical results for the initial editing implementation. Later check
 | Sections | Add Section after manual anchor, Rename Section, Delete Section and Merge, Delete Section and Links | Model splits, adjacent and nonadjacent deletion, leading repair and undo. Exercise both popup choices manually. |
 | Links | Add Link, Edit Link, PATH/WEB/APP/CMD, browsing, ordered literal arguments | Target model edits, Unicode, XML, invalid addresses, empty and quoted arguments. Manually check picker navigation and all target-type transitions. |
 | Selection | Ctrl/Shift selection, same-kind filtering, right-click targeting, section clicks select the header and its links, Ctrl+A selects the section then the entire tab including headers, Delete button and Delete Selected Links | Scripted mixed and staged selections, popup visibility and canceled deletion. Check physical modifier gestures, menu focus and text entry. |
-| Movement | Move to Tab with optional section, same-tab link drops, header boundary relocation | Model cross-tab moves, Swing drop helper, atomic undo. Check pointer hit testing at edges and empty destinations under each sort. |
+| Movement | Move to Tab with optional section, same-tab link drops, whole-section reordering | Model cross-tab moves, Swing drop helper, atomic undo. Check pointer hit testing at edges and empty destinations under each sort. |
 | Window layout | Move and resize the frame, drag the notification divider and reopen. Repeat maximized and with a disconnected monitor. | Check restored bounds, accessible title bar, divider position and unchanged session history. |
 | Columns | Toggle Type and Target individually and together across tabs. Resize the dividers and hover over a clipped target. Hide both columns, exit immediately, reopen, then show both and verify restored widths and preserved INI settings. | Verify fixed headers, full-width section names, retained selection, and no pending edits from visibility changes. |
 | Sorting | Per-tab Custom, Name, Type and Target, stable ties, PATH then WEB then APP then CMD, checked menu item | Projection, tie order, persisted mode, selection restoration and sorted manual reorder. |
@@ -364,13 +364,13 @@ For each variant add a PATH link named New targeting `new file.txt`. Verify its 
 
 **Pass:** Destination membership changes without switching sort. Zulu is manually first in Beta, displayed according to that mode. Hotel leaves an empty Gamma. The group appears once in Vacant in source display order before sorting. Selection follows the links.
 
-### M04 Move a boundary rather than a block
+### M04 Reorder whole sections
 
-1. In each sort mode drag only the Beta header to the gap immediately **after Bravo**. Inspect Alpha and Beta, then choose Custom if needed. Undo the inspection sort first and the boundary second.
-2. In Custom drag Beta after Foxtrot. Undo. Drag Alpha after Bravo. Undo.
-3. Drop a header immediately before or after itself. Try dragging several selected headers as one block.
+1. In each sort mode click Beta and drag its heading above Alpha. Undo and redo. Move Beta to the end, then place Vacant between two sections.
+2. Try dropping between a heading and its first link, between links, and on either edge of the moving section. Try dragging multiple selected headings.
+3. Save and reopen. Check the sort, then choose Custom to inspect stored link order.
 
-**Pass:** First move leaves Alpha with Zulu, Bravo and Beta with Echo, Able, Charlie, Mike, Foxtrot in manual order. The active sort remains in effect. Moving Beta after Foxtrot leaves Beta empty and adds Mike and Foxtrot to Alpha. Moving Alpha down creates a leading Default holding Zulu and Bravo. No orphaned links, unexpected block moves or history for unchanged drops.
+**Pass:** Only valid destinations show an insertion line. Invalid drops show a prohibited cursor and leave history unchanged. Each move keeps selection, membership, sort and manual link order intact. One undo restores the previous order. Saved order survives reopening.
 
 ### M05 Move to another tab
 
@@ -493,7 +493,7 @@ $saved.SelectNodes('//*[@id]') | Select-Object id,name,sort,targetType
 
 1. Use an untouched scale area. Verify 20 tabs, five headers per tab and 50 rows per header. Start a timestamped screen recording if permitted. Use a frame counter for subsecond measurements.
 2. Time Page 1 → Page 2 from click to visible usable rows. Change Custom to Name and time to visible usable sorted rows. Confirm Group 1 begins Item 1, Item 10, Item 11. Restore Custom.
-3. Insert a link, rename it, move several links, move a boundary, Undo and Undo All. Observe painting, focus, scrolling and keyboard response. Verify opening contents return.
+3. Insert a link, rename it, move several links, move a whole section, Undo and Undo All. Observe painting, focus, scrolling and keyboard response. Verify opening contents return.
 4. Rename the first tab to a unique trial name. Confirm Save and time from confirmation to the success notification. Restore the opening snapshot, save if pending, select Page 1 and repeat for five total trials. Do not average misses away.
 
 | Trial | Switch ms | Sort ms | Confirmed save ms | Interaction notes / evidence |

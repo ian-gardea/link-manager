@@ -148,7 +148,9 @@ public final class BatchLauncherCheck implements TargetLauncher {
     /** Run mixed batches with assertions enabled and no external processes. */
     public static void main(String[] args) throws Exception {
         for (String generation : new String[]{"new", "open", null, "original"}) {
-            new BatchLauncherCheck().duringCreation(generation);
+            try (BatchLauncherCheck check = new BatchLauncherCheck()) {
+                check.duringCreation(generation);
+            }
         }
         try (BatchLauncherCheck check = new BatchLauncherCheck()) {
             check.exercise();

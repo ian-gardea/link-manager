@@ -104,7 +104,7 @@ public final class SessionEditingCheck {
         check(e, () -> e.commands(0).renameTab("雪 & < >"));
         check(e, () -> e.commands(0).addSection(one,"Split"));
         check(e, () -> e.commands(0).renameSection(first, "Renamed"));
-        check(e, () -> e.commands(0).boundary(sections.get(1),one,false));
+        check(e, () -> e.commands(0).moveSection(sections.get(1), first));
         for (boolean merge : new boolean[]{true,false}) {
             check(e, () -> {
                 e.commands(0).deleteSections(Arrays.asList(first,sections.get(1),sections.get(3)),merge);
