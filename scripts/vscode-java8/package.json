@@ -1,0 +1,11 @@
+{
+  "name": "link-manager-java8",
+  "displayName": "Link Manager Java 8 Classpath",
+  "description": "Keep the Maven-generated Link Manager runtime on full Java SE 8.",
+  "publisher": "linkmanager-local",
+  "version": "1.0.0",
+  "engines": { "vscode": "^1.90.0" },
+  "activationEvents": ["workspaceContains:pom.xml"],
+  "main": "./extension.js",
+  "capabilities": { "untrustedWorkspaces": { "supported": false } }
+}
