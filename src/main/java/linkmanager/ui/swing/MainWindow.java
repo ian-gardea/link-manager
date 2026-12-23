@@ -24,6 +24,10 @@ import javax.swing.JTabbedPane;
 import javax.swing.KeyStroke;
 import javax.swing.SwingWorker;
 import linkmanager.application.port.FileDialogs;
+import linkmanager.application.port.Diagnostics;
+import linkmanager.application.port.LogSettings;
+import linkmanager.application.port.Appearance;
+import static linkmanager.application.port.LogSettings.Level.*;
 import linkmanager.application.session.SessionEditCommands;
 import linkmanager.application.session.SessionEditor;
 import linkmanager.application.session.SessionLifecycle.Action;
@@ -35,6 +39,15 @@ import linkmanager.model.Tab;
 /** Displays the session, its menu commands, and the read-only notification pane. */
 public final class MainWindow extends JFrame {
     private final NotificationPane notifications;
+    private final Diagnostics log;
+    private final java.awt.Rectangle defaults;
+    private javax.swing.JMenuItem settings;
+    private Appearance appearance;
+    private LogSettings logging;
+    private boolean repair;
+    private LogSettings.Writer preferences;
+    private java.util.function.Consumer<LogSettings> configure;
+    private Path logFolder;
     private final java.util.function.Function<java.awt.Window, FileDialogs> fileDialogs;
     private SessionEditor editor;
     private final JMenu edit = new JMenu("Edit");
@@ -79,7 +92,14 @@ public final class MainWindow extends JFrame {
      */
     public MainWindow(SessionManager manager, java.util.function.Function<java.awt.Window, FileDialogs> fileDialogs,
             linkmanager.application.port.TargetLauncher platform, WindowLayout initial, WindowLayout.Writer writer) {
+        this(manager, fileDialogs, platform, initial, writer, Diagnostics.NONE);
+    }
+
+    public MainWindow(SessionManager manager, java.util.function.Function<java.awt.Window, FileDialogs> fileDialogs,
+            linkmanager.application.port.TargetLauncher platform, WindowLayout initial, WindowLayout.Writer writer,
+            Diagnostics log) {
         super("Link Manager");
+        this.log = log;
         layoutWriter = writer;
         layout = savedLayout = initial;
         showType.setSelected(initial.showType);
@@ -101,9 +121,10 @@ public final class MainWindow extends JFrame {
         });
 
         notifications = new NotificationPane("Startup session: " + session);
-        launcher = new linkmanager.application.launch.BatchLauncher(platform, notifications, javax.swing.SwingUtilities::invokeLater);
+        launcher = new linkmanager.application.launch.BatchLauncher(platform, notifications, javax.swing.SwingUtilities::invokeLater, log);
         launcher.activate(editor.revision().generation);
         manager.onNotification(message -> {
+            log.log(WARN, "Recovery", "Recovery worker reported a problem");
             SessionEditor origin = manager.editor();
             javax.swing.SwingUtilities.invokeLater(() -> {
                 if (origin == manager.editor() && origin != null) {
@@ -170,7 +191,8 @@ public final class MainWindow extends JFrame {
         panes.setPreferredSize(new Dimension(800, 520));
         setContentPane(panes);
         pack();
-        normalBounds = WindowPlacement.restore(initial, getBounds());
+        defaults = getBounds();
+        normalBounds = WindowPlacement.restore(initial, defaults);
         setBounds(normalBounds);
         validate();
         if (initial.maximized) {
@@ -223,10 +245,104 @@ public final class MainWindow extends JFrame {
                 layoutWriter.save(savedLayout, next);
                 savedLayout = next;
             } catch (java.io.IOException failure) {
+                log.log(LogSettings.Level.ERROR, "Settings", "Layout save failed", failure);
                 javax.swing.SwingUtilities.invokeLater(() ->
                         notifyUser("Could not save layout preferences: " + failure.getMessage()));
             }
         }, 250, java.util.concurrent.TimeUnit.MILLISECONDS);
+    }
+
+    /** Install portable preferences on the EDT once the application services are ready. */
+    public void enableSettings(LogSettings initial, Appearance style, boolean needsRepair, LogSettings.Writer writer,
+            java.util.function.Consumer<LogSettings> update, Path folder) {
+        appearance = style;
+        logging = initial;
+        repair = needsRepair;
+        preferences = writer;
+        configure = update;
+        logFolder = folder;
+        settings = new javax.swing.JMenuItem("Settings…");
+        settings.setAccelerator(KeyStroke.getKeyStroke("ctrl COMMA"));
+        settings.addActionListener(event -> {
+            if (!busy) new SettingsDialog(this, manager.path(), logging, appearance, repair, fileDialogs, logFolder).setVisible(true);
+        });
+        refreshEditMenu();
+    }
+
+    /** The modal dialog holds the editing gate. Serialize preference publication with pending drags. */
+    void applySettings(SettingsDialog dialog, Path path, LogSettings next, Appearance style,
+            boolean reset, boolean all, boolean close) {
+        boolean open = !manager.path().equals(path);
+        SessionEditor.Revision revision = editor.revision();
+        Decision decision = open ? decide(Action.OPEN, dialog) : Decision.CLEAN;
+        if (decision == Decision.CANCEL) {
+            dialog.completed(manager.path(), false, null);
+            return;
+        }
+        FileDialogs picker = fileDialogs.apply(dialog);
+        SessionPrompts prompts = new SessionPrompts(dialog, manager.path().getParent(),
+                (save, title, directory) -> save ? picker.choose(true, title, directory) : path, log);
+        WindowLayout target = reset ? WindowLayout.DEFAULT.withColumns(all || layout.showType,
+                all || layout.showTarget, WindowLayout.DEFAULT.nameWidth, WindowLayout.DEFAULT.typeWidth) : layout;
+        busy = true;
+        if (pendingLayout != null) pendingLayout.cancel(false);
+        settingsWorker.execute(new SwingWorker<Boolean, Void>() {
+            @Override protected Boolean doInBackground() throws Exception {
+                if (open && !executeFile(Action.OPEN, revision, decision, prompts)) return false;
+                try {
+                    preferences.save(repair ? null : logging, next, savedLayout, target,
+                            repair ? null : appearance, style);
+                    savedLayout = target;
+                    return true;
+                } catch (java.io.IOException failure) {
+                    log.log(LogSettings.Level.ERROR, "Settings", "Preferences save failed", failure);
+                    throw failure;
+                }
+            }
+            @Override protected void done() {
+                finish();
+                try {
+                    if (!get()) {
+                        dialog.completed(manager.path(), false, null);
+                        return;
+                    }
+                    repair = false;
+                    logging = next;
+                    configure.accept(next);
+                    log.log(INFO, "Settings", "Preferences applied");
+                    if (appearance.theme != style.theme || appearance.points != style.points) {
+                        AppearanceStyle.install(style);
+                        appearance = style;
+                        javax.swing.SwingUtilities.updateComponentTreeUI(MainWindow.this);
+                        run.setPreferredSize(null);
+                        delete.setPreferredSize(null);
+                        validate();
+                        dialog.refreshStyle();
+                    }
+                    if (reset) {
+                        layout = target;
+                        showType.setSelected(target.showType);
+                        showTarget.setSelected(target.showTarget);
+                        headers.forEach(header -> {
+                            header.applyWidths(target);
+                            header.showColumns(target.showType, target.showTarget);
+                        });
+                        setExtendedState(NORMAL);
+                        setBounds(WindowPlacement.restore(target, defaults));
+                        validate();
+                        panes.resetToPreferredSizes();
+                        panes.doLayout();
+                        rememberWindow();
+                    }
+                    dialog.completed(manager.path(), close, null);
+                    dialog.applied();
+                } catch (Exception failure) {
+                    Throwable cause = failure instanceof ExecutionException ? failure.getCause() : failure;
+                    saveLayout(layout);
+                    dialog.completed(manager.path(), false, cause);
+                }
+            }
+        });
     }
 
     JMenu viewMenu() {
@@ -407,6 +523,10 @@ public final class MainWindow extends JFrame {
             run.setVisible(linkCount > 0);
             delete.setVisible(linkCount > 0);
             menus.populateEditMenu(edit, editor.tabs().get(index), current, tabs.getTabCount() > 1, linkCount);
+            if (settings != null) {
+                edit.addSeparator();
+                edit.add(settings);
+            }
         }
     }
 
@@ -472,12 +592,16 @@ public final class MainWindow extends JFrame {
 
     /** Ask on the EDT. Closing the prompt never authorizes a write or discard. */
     private Decision decide(Action action) {
+        return decide(action, this);
+    }
+
+    private Decision decide(Action action, java.awt.Window parent) {
         if (!editor.hasPendingChanges()) {
             return Decision.CLEAN;
         }
         boolean save = action == Action.SAVE;
         String[] choices = save ? new String[]{"Save", "Cancel"} : new String[]{"Save", "Discard", "Cancel"};
-        int answer = JOptionPane.showOptionDialog(this, "Save changes to " + manager.path() + "?",
+        int answer = JOptionPane.showOptionDialog(parent, "Save changes to " + manager.path() + "?",
                 "Link Manager", JOptionPane.DEFAULT_OPTION, JOptionPane.QUESTION_MESSAGE, null, choices, choices[0]);
         if (answer == 0) {
             return Decision.SAVE;
@@ -500,7 +624,7 @@ public final class MainWindow extends JFrame {
         }
         switching = action != Action.SAVE;
         SessionPrompts dialogs = new SessionPrompts(
-                this, manager.path().getParent(), fileDialogs.apply(this));
+                this, manager.path().getParent(), fileDialogs.apply(this), log);
         if (switching) {
             edit.setEnabled(false);
             run.setEnabled(false);
@@ -513,8 +637,7 @@ public final class MainWindow extends JFrame {
         new SwingWorker<Boolean, Void>() {
             @Override
             protected Boolean doInBackground() throws Exception {
-                return SessionLifecycle.run(manager, action, revision, decision, dialogs,
-                        message -> javax.swing.SwingUtilities.invokeLater(() -> notifyUser(message)));
+                return executeFile(action, revision, decision, dialogs);
             }
 
             @Override
@@ -536,6 +659,24 @@ public final class MainWindow extends JFrame {
                 }
             }
         }.execute();
+    }
+
+    private boolean executeFile(Action action, SessionEditor.Revision revision, Decision decision,
+            SessionPrompts dialogs) throws java.io.IOException {
+        long start = System.nanoTime();
+        String operation = action + " generation=" + revision.generation + " revision=" + revision.number;
+        log.log(DEBUG, "Session", "Begin " + operation);
+        try {
+            boolean success = SessionLifecycle.run(manager, action, revision, decision, dialogs,
+                    message -> javax.swing.SwingUtilities.invokeLater(() -> notifyUser(message)));
+            log.log(INFO, "Session", operation + (success ? " completed" : " canceled"));
+            return success;
+        } catch (java.io.IOException | RuntimeException failure) {
+            log.log(LogSettings.Level.ERROR, "Session", operation + " failed", failure);
+            throw failure;
+        } finally {
+            log.log(DEBUG, "Session", operation + " durationUs=" + (System.nanoTime() - start) / 1000);
+        }
     }
 
     /** Rebind every session-specific component after the worker publishes a new editor. */
@@ -647,7 +788,7 @@ public final class MainWindow extends JFrame {
     void resetSelectionCycle() { consecutive = false; }
 
     /** Show each new message while retaining the full scrollback. */
-    void notifyUser(String message) {
+    public void notifyUser(String message) {
         notifications.publish(message);
     }
     JList<SessionRow> listAt(int index) { return linkLists.get(index); }

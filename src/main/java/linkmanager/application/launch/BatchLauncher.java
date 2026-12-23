@@ -1,6 +1,7 @@
 package linkmanager.application.launch;
 
 import java.io.IOException;
+import static linkmanager.application.port.LogSettings.Level.*;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
@@ -10,6 +11,7 @@ import linkmanager.model.target.*;
 
 /** Serial dispatch with concurrent completion. Call run, activate and close on the UI thread. */
 public final class BatchLauncher implements AutoCloseable {
+    private final Diagnostics log;
     private final TargetLauncher platform;
     private final OperationEvents events;
     private final Consumer<Runnable> post;
@@ -33,6 +35,11 @@ public final class BatchLauncher implements AutoCloseable {
 
     /** Bind a worker adapter and UI scheduler. Initial progress is delivered synchronously. */
     public BatchLauncher(TargetLauncher platform, OperationEvents events, Consumer<Runnable> post) {
+        this(platform, events, post, Diagnostics.NONE);
+    }
+
+    public BatchLauncher(TargetLauncher platform, OperationEvents events, Consumer<Runnable> post, Diagnostics log) {
+        this.log = log;
         this.platform = platform;
         this.events = events;
         this.post = post;
@@ -56,10 +63,12 @@ public final class BatchLauncher implements AutoCloseable {
             Attempt prior = session.active.get(link.entryKey);
             if (prior != null) skips.put(link.entryKey, prior.state);
         }
+        log.log(INFO, "Launcher", "Selected count=" + links.size());
         events.publish("Running " + links.size() + " selected link" + (links.size() == 1 ? "." : "s."));
         try {
             worker.execute(() -> dispatch(session, links, skips));
         } catch (RejectedExecutionException full) {
+            log.log(WARN, "Launcher", "Queue full");
             events.publish("Launch queue full. Skipped all " + links.size() + " links.");
         }
     }
@@ -77,6 +86,12 @@ public final class BatchLauncher implements AutoCloseable {
         try {
             for (int i = 0; i < links.size() && current == session; i++) {
                 Link link = links.get(i);
+                long start = System.nanoTime();
+                // IDs in imported XML can be arbitrary text. Only emit standard UUIDs.
+                String identifier = link.id != null && link.id.matches("(?i)[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}")
+                        ? " linkId=" + link.id : "";
+                String id = "generation=" + session.generation + identifier + " index=" + (i + 1)
+                        + " type=" + link.target.getClass().getSimpleName();
                 String prefix = "[" + (i + 1) + "/" + links.size() + "] ";
                 Attempt token = new Attempt();
                 String skip = skips.get(link.entryKey);
@@ -85,6 +100,7 @@ public final class BatchLauncher implements AutoCloseable {
                     if (prior != null) skip = prior.state;
                 }
                 if (skip != null) {
+                    log.log(WARN, "Launcher", "Skipped active link " + id);
                     report(session, prefix + "Link " + link.name + " is already " + skip + ". Skipped.");
                     continue;
                 }
@@ -100,6 +116,7 @@ public final class BatchLauncher implements AutoCloseable {
                         completion = platform.dispatch(link.target).orElse(null);
                     }
                     accepted++;
+                    log.log(DEBUG, "Launcher", "Dispatched " + id + " durationUs=" + (System.nanoTime() - start) / 1000);
                     token.state = "running";
                     report(session, prefix + label + (command ? " submitted." : app ? " started."
                             : link.target instanceof WebTarget ? " sent to the default browser." : " dispatched."));
@@ -114,12 +131,19 @@ public final class BatchLauncher implements AutoCloseable {
                                 result = (Integer.valueOf(0).equals(code) ? " completed" : " failed")
                                         + " with exit code " + code + ".";
                             }
+                            if (error != null || (command && !Integer.valueOf(0).equals(code))) {
+                                log.log(ERROR, "Launcher", "Completion failed " + id
+                                        + (code instanceof Integer ? " exit=" + code : ""), error);
+                            }
                             report(session, label + result);
                         });
                     }
                 } catch (IOException | RuntimeException | LinkageError failure) {
                     session.active.remove(link.entryKey, token);
                     failed++;
+                    String nativeCode = failure instanceof TargetLauncher.NativeFailure
+                            ? " windowsError=" + ((TargetLauncher.NativeFailure) failure).code : "";
+                    log.log(ERROR, "Launcher", "Dispatch failed " + id + nativeCode, failure);
                     report(session, prefix + label + " failed. " + (failure instanceof IOException
                             ? failure.getMessage() : "Invalid target or unavailable launch service."));
                 }
@@ -127,6 +151,8 @@ public final class BatchLauncher implements AutoCloseable {
         } finally {
             if (console != null) console.close();
         }
+        log.log(INFO, "Launcher", "Accepted=" + accepted + " failed=" + failed
+                + " skipped=" + (links.size() - accepted - failed));
         report(session, "Batch dispatch complete. " + accepted + " accepted, " + failed + " failed, "
                 + (links.size() - accepted - failed) + " skipped.");
     }

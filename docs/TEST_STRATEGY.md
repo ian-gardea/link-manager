@@ -730,3 +730,12 @@ if ($LASTEXITCODE -ne 0) { throw 'EditingCheck failed' }
 2. Close the lab windows normally. Stop the loopback helper with Enter if still running. Retain results.csv, timings and failure evidence outside the generated root. Inspect `$lab.Root` in Explorer. Delete only that exact LM-Launch GUID directory when no longer needed. Generate a new root to reset after Save or a session switch.
 
 **Expected** — The permitted share opens, denial is reported and the viewer still starts. The controlled HTTPS page opens in the default browser. All lab processes and windows close and the disposable directory can be removed. Keep incomplete matrix items visible in the acceptance decision.
+
+## Phase 9 settings and diagnostics
+
+Run the following Java entry points with assertions enabled and the project dependencies on the classpath. Include src/main/resources when compiling directly with javac. Both checks create disposable directories.
+
+- `linkmanager.storage.settings.DiagnosticsCheck` exercises default installation, invalid and duplicate key repair, unrelated INI data, cumulative filtering, timestamped multiline events, native launch errors, notification independence, privacy, failed output, rotation and concurrent writers.
+- `linkmanager.ui.swing.SettingsCheck` uses the real Settings dialog with a scripted file picker. It checks the shortcut, dropdown, rejected session, successful replacement, preference persistence, theme and font changes, layout reset and cancellation.
+
+For manual acceptance, open two instances with different disposable sessions. Change visibility in View, reset the layout, and verify visibility survives restart. Confirm Restore Defaults only after checking Cancel. Apply DEBUG and run a controlled batch, inspect the logs, then switch to OFF and verify notifications continue. Deny INI writes, verify the dialog stays open and previous values survive, then retry after restoring access. Repeat with a non-writable logs folder and check that Apply resumes logging after access returns.

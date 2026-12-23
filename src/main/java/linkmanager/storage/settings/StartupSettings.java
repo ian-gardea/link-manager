@@ -1,6 +1,9 @@
 package linkmanager.storage.settings;
 
 import java.io.IOException;
+import linkmanager.application.port.LogSettings;
+import linkmanager.application.port.Appearance;
+import linkmanager.application.port.LogSettings.Level;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -89,7 +92,10 @@ public final class StartupSettings {
     public static void remember(Path program, Path selected) throws IOException {
         Map<String, String> patch = new LinkedHashMap<>();
         patch.put("startup", selected.equals(program.resolve("session.xml")) ? "default" : selected.toString());
-        update(program, "session", patch, java.util.Collections.emptyMap());
+        Path ini = program.resolve("link-manager.ini");
+        List<String> lines = readLines(ini);
+        merge(ini, lines, "session", patch);
+        publish(program, ini, lines);
     }
 
     private static List<String> readLines(Path ini) throws IOException {
@@ -98,6 +104,84 @@ public final class StartupSettings {
         } catch (NoSuchFileException missing) {
             return new java.util.ArrayList<>();
         }
+    }
+
+    /** Install the bundled template under the same writer gate as ordinary preferences. */
+    public static void installDefaults(Path program) throws IOException {
+        if (!Files.notExists(program.resolve("link-manager.ini"))) return;
+        new RecoveryLedger(program).updateSettings(dir -> {
+            Path ini = dir.resolve("link-manager.ini");
+            if (!Files.notExists(ini)) return;
+            try (java.io.InputStream input = StartupSettings.class.getResourceAsStream("/link-manager.ini")) {
+                if (input == null) throw new IOException("Missing packaged link-manager.ini");
+                java.io.BufferedReader reader = new java.io.BufferedReader(
+                        new java.io.InputStreamReader(input, StandardCharsets.UTF_8));
+                publish(dir, ini, reader.lines().collect(java.util.stream.Collectors.toList()));
+            }
+        });
+    }
+
+    private static Map<String, String> section(Path program, String group) throws IOException {
+        Map<String, String> values = new LinkedHashMap<>();
+        boolean active = false;
+        for (String raw : readLines(program.resolve("link-manager.ini"))) {
+            String line = raw.trim();
+            if (line.startsWith("[") && line.endsWith("]")) {
+                active = group.equalsIgnoreCase(line.substring(1, line.length() - 1).trim());
+            } else if (active) {
+                int separator = line.indexOf('=');
+                String key = (separator < 0 ? line : line.substring(0, separator)).trim().toLowerCase(Locale.ROOT);
+                String value = separator < 0 ? "" : line.substring(separator + 1).trim();
+                if (values.put(key, value) != null) values.put(key, "");
+            }
+        }
+        return values;
+    }
+
+    /** Invalid external edits fall back independently so one mistake cannot hide the other preference. */
+    public static Appearance appearance(Path program, java.util.function.Consumer<String> warning) throws IOException {
+        Map<String, String> values = section(program, "appearance");
+        Appearance.Theme theme = Appearance.Theme.SYSTEM;
+        try {
+            theme = Appearance.Theme.valueOf(values.getOrDefault("theme", "SYSTEM").toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException invalid) {
+            warning.accept("Invalid application theme. Using the system default.");
+        }
+        String font = values.getOrDefault("fontsize", "SYSTEM");
+        if ("SYSTEM".equalsIgnoreCase(font)) return new Appearance(theme, 0);
+        int size = coordinate(font);
+        if (size >= Appearance.MIN && size <= Appearance.MAX) return new Appearance(theme, size);
+        warning.accept("Invalid font size. Using the system default.");
+        return new Appearance(theme, 0);
+    }
+
+    /** Use per-key defaults for external mistakes. Leave original bytes for explicit repair. */
+    public static LogSettings diagnostics(Path program, java.util.function.Consumer<String> warning) throws IOException {
+        Map<String, String> values = section(program, "diagnostics");
+        Level level = Level.ERROR;
+        try {
+            level = Level.valueOf(values.getOrDefault("level", "ERROR").toUpperCase(Locale.ROOT));
+        } catch (IllegalArgumentException invalid) {
+            warning.accept("Invalid logging level. Using ERROR.");
+        }
+        return new LogSettings(level, positive(values, "maxfilesizemb", warning),
+                positive(values, "maxfiles", warning));
+    }
+
+    private static int positive(Map<String, String> values, String key, java.util.function.Consumer<String> warning) {
+        int value = coordinate(values.getOrDefault(key, "5"));
+        if (value > 0) return value;
+        warning.accept("Invalid " + key + ". Using 5.");
+        return 5;
+    }
+
+    /** Merge only edited diagnostic keys so concurrent layout and session changes survive. */
+    private static Map<String, String> diagnosticPatch(LogSettings before, LogSettings after) {
+        Map<String, String> patch = new LinkedHashMap<>();
+        if (before == null || before.level != after.level) patch.put("level", after.level.name());
+        if (before == null || before.files != after.files) patch.put("maxfiles", Integer.toString(after.files));
+        if (before == null || before.sizeMB != after.sizeMB) patch.put("maxfilesizemb", Integer.toString(after.sizeMB));
+        return patch;
     }
 
     public static WindowLayout layout(Path program) throws IOException {
@@ -142,6 +226,24 @@ public final class StartupSettings {
     }
 
     public static void saveLayout(Path program, WindowLayout before, WindowLayout after) throws IOException {
+        savePreferences(program, LogSettings.DEFAULT, LogSettings.DEFAULT, before, after);
+    }
+
+    /** Publish a dialog's layout and logging changes together in one INI replacement. */
+    public static void savePreferences(Path program, LogSettings previous, LogSettings next,
+            WindowLayout before, WindowLayout after) throws IOException {
+        savePreferences(program, previous, next, before, after, Appearance.DEFAULT, Appearance.DEFAULT);
+    }
+
+    /** Merge all dialog changes under one settings claim. */
+    public static void savePreferences(Path program, LogSettings previous, LogSettings next,
+            WindowLayout before, WindowLayout after, Appearance oldStyle, Appearance style) throws IOException {
+        Map<String, String> appearance = new LinkedHashMap<>();
+        if (oldStyle == null || oldStyle.theme != style.theme) appearance.put("theme", style.theme.name());
+        if (oldStyle == null || oldStyle.points != style.points) {
+            appearance.put("fontsize", style.points == 0 ? "SYSTEM" : Integer.toString(style.points));
+        }
+        Map<String, String> diagnostics = diagnosticPatch(previous, next);
         Map<String, String> patch = new LinkedHashMap<>();
         if (before.showType != after.showType) patch.put("showtype", Boolean.toString(after.showType));
         if (before.showTarget != after.showTarget) patch.put("showtarget", Boolean.toString(after.showTarget));
@@ -156,18 +258,37 @@ public final class StartupSettings {
         }
         if (before.divider != after.divider) window.put("divider", Integer.toString(after.divider));
         if (before.maximized != after.maximized) window.put("maximized", Boolean.toString(after.maximized));
-        if (!patch.isEmpty() || !window.isEmpty()) {
-            new RecoveryLedger(program).updateSettings(dir -> update(dir, "columns", patch, window));
+        if (!patch.isEmpty() || !window.isEmpty() || !diagnostics.isEmpty() || !appearance.isEmpty()) {
+            new RecoveryLedger(program).updateSettings(dir -> {
+                Path ini = dir.resolve("link-manager.ini");
+                List<String> lines = readLines(ini);
+                if (!patch.isEmpty()) merge(ini, lines, "columns", patch);
+                if (!window.isEmpty()) merge(ini, lines, "window", window);
+                if (oldStyle == null) repairSection(lines, "appearance", appearance);
+                if (!appearance.isEmpty()) merge(ini, lines, "appearance", appearance);
+                if (previous == null) repairSection(lines, "diagnostics", diagnostics);
+                if (!diagnostics.isEmpty()) merge(ini, lines, "diagnostics", diagnostics);
+                publish(dir, ini, lines);
+            });
         }
     }
 
-    private static void update(Path program, String group, Map<String, String> patch,
-            Map<String, String> window) throws IOException {
-        Path ini = program.resolve("link-manager.ini");
-        List<String> lines = readLines(ini);
-        if (!patch.isEmpty()) merge(ini, lines, group, patch);
-        if (!window.isEmpty()) merge(ini, lines, "window", window);
-        publish(program, ini, lines);
+    /** Explicit Apply after a warning retires malformed entries while preserving their original text. */
+    private static void repairSection(List<String> lines, String group, Map<String, String> patch) {
+        boolean active = false;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (int i = 0; i < lines.size(); i++) {
+            String line = lines.get(i).trim();
+            if (line.startsWith("[") && line.endsWith("]")) {
+                active = group.equalsIgnoreCase(line.substring(1, line.length() - 1).trim());
+            } else if (active) {
+                int split = line.indexOf('=');
+                String key = (split < 0 ? line : line.substring(0, split)).trim().toLowerCase(Locale.ROOT);
+                if (patch.containsKey(key) && (split < 0 || !seen.add(key))) {
+                    lines.set(i, "; Repaired: " + lines.get(i));
+                }
+            }
+        }
     }
 
     private static void merge(Path ini, List<String> lines, String group, Map<String, String> patch) throws IOException {

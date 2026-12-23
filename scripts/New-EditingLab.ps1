@@ -32,6 +32,7 @@ $cp = (@($classes) + $jars) -join ';'
 $sources = (Get-ChildItem -LiteralPath "$repo\src\main\java" -Recurse -Filter *.java).FullName
 & $javac -encoding UTF-8 -cp $cp -d $classes $sources
 if ($LASTEXITCODE -ne 0) { throw 'Compilation failed. Do not use this run.' }
+Copy-Item -LiteralPath "$repo\src\main\resources\link-manager.ini" -Destination $classes
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 function Write-LabText([string]$relative, [string]$content) {
     [IO.File]::WriteAllText((Join-Path $base $relative), $content, $utf8)

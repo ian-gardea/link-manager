@@ -107,13 +107,13 @@ public final class WindowsTargetLauncher implements TargetLauncher {
 
     private static IOException failure(int code) {
         switch (code) {
-            case 2: return new IOException("File not found.");
-            case 3: return new IOException("Path not found.");
-            case 5: return new IOException("Access denied.");
-            case 193: return new IOException("Invalid executable.");
-            case 267: return new IOException("Invalid working directory.");
-            case 1155: return new IOException("No application associated with this target.");
-            default: return new IOException("Windows launch error " + code + ".");
+            case 2: return new TargetLauncher.NativeFailure(code, "File not found.");
+            case 3: return new TargetLauncher.NativeFailure(code, "Path not found.");
+            case 5: return new TargetLauncher.NativeFailure(code, "Access denied.");
+            case 193: return new TargetLauncher.NativeFailure(code, "Invalid executable.");
+            case 267: return new TargetLauncher.NativeFailure(code, "Invalid working directory.");
+            case 1155: return new TargetLauncher.NativeFailure(code, "No application associated with this target.");
+            default: return new TargetLauncher.NativeFailure(code, "Windows launch error " + code + ".");
         }
     }
 

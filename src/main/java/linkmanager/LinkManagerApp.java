@@ -1,6 +1,11 @@
 package linkmanager;
 
 import java.io.IOException;
+import linkmanager.application.port.LogSettings;
+import linkmanager.application.port.Appearance;
+import linkmanager.ui.swing.AppearanceStyle;
+import linkmanager.storage.settings.DiagnosticLog;
+import static linkmanager.application.port.LogSettings.Level.*;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,23 +25,76 @@ public class LinkManagerApp {
             Path program = programDirectory();
             System.setProperty("jna.tmpdir", program.toString());
             System.setProperty("org.sqlite.tmpdir", program.toString());
+            start(program);
+        } catch (IOException | URISyntaxException | RuntimeException failure) {
+            SessionPrompts.startupError(failure.getMessage());
+        }
+    }
+
+    private static void start(Path program) throws IOException {
+        java.util.List<String> warnings = new java.util.ArrayList<>();
+        Appearance appearance = Appearance.DEFAULT;
+        LogSettings settings = LogSettings.DEFAULT;
+        try {
+            StartupSettings.installDefaults(program);
+            appearance = StartupSettings.appearance(program, warnings::add);
+            settings = StartupSettings.diagnostics(program, warnings::add);
+        } catch (IOException failure) {
+            warnings.add("Could not load preferences. Check link-manager.ini and directory permissions.");
+        }
+        Appearance style = appearance;
+        SessionPrompts.onSwing(() -> {
+            AppearanceStyle.install(style);
+            return null;
+        });
+        LogSettings initial = settings;
+        MainWindow[] active = new MainWindow[1];
+        DiagnosticLog log = new DiagnosticLog(program, initial, message ->
+                javax.swing.SwingUtilities.invokeLater(() -> {
+                    if (active[0] == null) warnings.add(message);
+                    else active[0].notifyUser(message);
+                }));
+        boolean repair = !warnings.isEmpty();
+        try {
+            log.log(INFO, "Application", "Starting Link Manager 2.0");
+            if (repair) log.log(WARN, "Settings", "Using fallback preferences");
+            log.log(DEBUG, "Startup", "Checking session ownership, recovery and validation");
             SessionManager manager = SessionServices.start(program,
-                    new SessionPrompts(null, null, SessionDialogs.bind(null)));
+                    new SessionPrompts(null, null, SessionDialogs.bind(null), log));
             if (manager != null) {
+                log.log(INFO, "Startup", "Session opened");
                 try {
                     WindowLayout layout = readLayout(program);
                     SessionPrompts.onSwing(() -> {
-                        new MainWindow(manager, SessionDialogs::bind, new linkmanager.platform.windows.WindowsTargetLauncher(),
-                                layout, (before, after) -> StartupSettings.saveLayout(program, before, after)).setVisible(true);
+                        MainWindow window = new MainWindow(manager, SessionDialogs::bind,
+                                new linkmanager.platform.windows.WindowsTargetLauncher(), layout,
+                                (before, after) -> StartupSettings.saveLayout(program, before, after), log);
+                        window.enableSettings(initial, style, repair,
+                                (old, next, from, to, prior, chosen) ->
+                                        StartupSettings.savePreferences(program, old, next, from, to, prior, chosen),
+                                log::configure, program.resolve("logs"));
+                        window.addWindowListener(new java.awt.event.WindowAdapter() {
+                            @Override public void windowClosed(java.awt.event.WindowEvent event) {
+                                log.log(INFO, "Application", "Shutdown");
+                                log.close();
+                            }
+                        });
+                        active[0] = window;
+                        warnings.forEach(window::notifyUser);
+                        window.setVisible(true);
                         return null;
                     });
                 } catch (RuntimeException failure) {
                     manager.close();
                     throw failure;
                 }
+            } else {
+                log.close();
             }
-        } catch (IOException | URISyntaxException | RuntimeException failure) {
-            SessionPrompts.startupError(failure.getMessage());
+        } catch (IOException | RuntimeException failure) {
+            log.log(ERROR, "Startup", "Startup failed", failure);
+            log.close();
+            throw failure;
         }
     }
 

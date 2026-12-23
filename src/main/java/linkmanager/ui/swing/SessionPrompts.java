@@ -1,6 +1,8 @@
 package linkmanager.ui.swing;
 
 import java.io.IOException;
+import linkmanager.application.port.Diagnostics;
+import static linkmanager.application.port.LogSettings.Level.*;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.concurrent.Callable;
@@ -14,10 +16,16 @@ import linkmanager.application.session.SessionStartup;
 public final class SessionPrompts implements SessionStartup.Prompts {
     private final java.awt.Window parent;
     private final FileDialogs files;
+    private final Diagnostics log;
     private final Path directory;
 
     /** Construct on the EDT for a displayed window, or pass nulls during startup. */
     public SessionPrompts(java.awt.Window parent, Path directory, FileDialogs files) {
+        this(parent, directory, files, Diagnostics.NONE);
+    }
+
+    public SessionPrompts(java.awt.Window parent, Path directory, FileDialogs files, Diagnostics log) {
+        this.log = log;
         this.parent = parent;
         this.directory = directory;
         this.files = files;
@@ -30,6 +38,7 @@ public final class SessionPrompts implements SessionStartup.Prompts {
     }
 
     public boolean openExisting(String error) {
+        log.log(ERROR, "Startup", "Session unavailable or invalid");
         return onSwing(() -> JOptionPane.showOptionDialog(parent, error, "Link Manager startup",
                 JOptionPane.DEFAULT_OPTION, JOptionPane.ERROR_MESSAGE, null,
                 new String[]{"Open Existing File", "Cancel"}, "Open Existing File") == 0);
@@ -40,6 +49,7 @@ public final class SessionPrompts implements SessionStartup.Prompts {
     }
 
     public int recovery(String source, long published) {
+        log.log(WARN, "Recovery", "Interrupted session detected");
         String time = published == 0 ? "Interrupted save" : new java.util.Date(published).toString();
         return onSwing(() -> JOptionPane.showOptionDialog(parent,
                 "Recover unsaved changes?\n" + source + "\n" + time
@@ -84,6 +94,7 @@ public final class SessionPrompts implements SessionStartup.Prompts {
     }
 
     public void error(String message) {
+        log.log(ERROR, "Session", "Session operation reported an error");
         onSwing(() -> {
             JOptionPane.showMessageDialog(parent, message, "Link Manager", JOptionPane.ERROR_MESSAGE);
             return null;
