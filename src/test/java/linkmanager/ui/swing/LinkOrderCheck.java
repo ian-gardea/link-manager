@@ -117,7 +117,7 @@ public final class LinkOrderCheck {
         editor.undo();
         assert changes.get(2).equals("Undid \"Link Renamed & edited renamed to " + link.name + "\"");
         assert editor.hasPendingChanges();
-        editor.commands(0).updateLinkTarget(renamed, renamed.links.get(0), new ApplicationTarget("new.exe",
+        editor.commands(0).editLink(renamed, renamed.links.get(0), "Updated", new ApplicationTarget("new.exe",
                 Arrays.asList("", "a & b", "  spaced  "), "new directory"));
         Section empty = editor.tabs().get(0).sections.get(1);
         Link added = new Link("new", "New", "CMD", " echo <x>\r\n ", Collections.emptyList(), null);
@@ -131,7 +131,7 @@ public final class LinkOrderCheck {
         assert SessionReader.read(new java.io.ByteArrayInputStream(store.contents())).equals(editor.tabs());
         Tab tab = editor.tabs().get(0);
         assert tab.sections.get(0).links.size() == 1;
-        assert tab.sections.get(0).links.get(0).name.equals("Renamed & edited");
+        assert tab.sections.get(0).links.get(0).name.equals("Updated");
         assert tab.sections.get(0).links.get(0).target.value.equals("new.exe");
         assert tab.sections.get(1).links.get(0).equals(added);
         editor.undo();

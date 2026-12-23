@@ -10,6 +10,8 @@ import linkmanager.application.port.WindowLayout;
 import linkmanager.storage.settings.StartupSettings;
 import linkmanager.application.session.*;
 import linkmanager.model.*;
+import linkmanager.model.target.ApplicationTarget;
+import linkmanager.model.target.LinkTarget;
 import linkmanager.storage.ledger.RecoveryLedger;
 import linkmanager.storage.xml.SessionReader;
 import linkmanager.storage.xml.SessionWriter;
@@ -17,6 +19,100 @@ import static linkmanager.model.SessionFixtures.*;
 
 /** Standalone assertion suite with disposable Windows fixtures. Run with -ea. */
 public final class EditingCheck {
+    private static final String PASTED = "\"C:\\Program Files\\Tool.exe\" --open \"two words\" \"\"";
+    private static final ApplicationTarget EXPECTED = new ApplicationTarget("C:\\Program Files\\Tool.exe",
+            Arrays.asList("--open", "two words", ""), null);
+
+    private static void pastedCommand(MainWindow frame, Link original, boolean command, boolean cancel) {
+        SwingUtilities.invokeLater(() -> {
+            for (java.awt.Window window : frame.getOwnedWindows()) {
+                if (!(window instanceof JDialog) || !window.isShowing()) continue;
+                JDialog dialog = (JDialog) window;
+                try {
+                    child(dialog, JTextField.class).setText("Tool");
+                    JComboBox<?> type = child(dialog, JComboBox.class);
+                    if (command) type.setSelectedItem("CMD");
+                    JTextArea value = child(dialog, JTextArea.class);
+                    value.selectAll();
+                    value.replaceSelection(PASTED);
+                    assert type.getSelectedItem().equals(command ? "CMD" : "APP");
+                    assert value.getText().equals(command ? PASTED : EXPECTED.value);
+                    if (!command) {
+                        ListModel<?> rows = child(dialog, JList.class).getModel();
+                        assert rows.getSize() == EXPECTED.arguments.size();
+                        for (int i = 0; i < rows.getSize(); i++) assert rows.getElementAt(i).equals(EXPECTED.arguments.get(i));
+                    }
+                    if (cancel) child(dialog, JOptionPane.class).setValue(JOptionPane.CANCEL_OPTION);
+                    else dialog.getRootPane().getDefaultButton().doClick(0);
+                } finally {
+                    dialog.dispose();
+                }
+            }
+        });
+        Link result = new LinkDialog().show(frame, original);
+        if (cancel) {
+            assert result == null;
+            return;
+        }
+        assert result != null;
+        if (original != null) assert original.id.equals(result.id);
+        if (command) assert result.target.kind == LinkTarget.Kind.CMD && result.target.value.equals(PASTED);
+        else if (original != null && original.target instanceof ApplicationTarget) {
+            String directory = ((ApplicationTarget) original.target).workingDirectory;
+            assert result.target.equals(new ApplicationTarget(EXPECTED.value, EXPECTED.arguments, directory));
+        }
+        else assert result.target.equals(EXPECTED);
+    }
+
+    private static void replaceApplication(MainWindow frame, Link original, String replacement,
+            LinkTarget.Kind expected, boolean cancel) {
+        SwingUtilities.invokeLater(() -> {
+            for (java.awt.Window window : frame.getOwnedWindows()) {
+                if (!(window instanceof JDialog) || !window.isShowing()) continue;
+                JDialog dialog = (JDialog) window;
+                try {
+                    JTextArea value = child(dialog, JTextArea.class);
+                    JComboBox<?> type = child(dialog, JComboBox.class);
+                    ListModel<?> arguments = child(dialog, JList.class).getModel();
+                    if (original == null) {
+                        child(dialog, JTextField.class).setText("Tool");
+                        value.selectAll();
+                        value.replaceSelection(PASTED);
+                        assert arguments.getSize() == EXPECTED.arguments.size();
+                    } else {
+                        assert arguments.getSize() == 2;
+                    }
+                    value.selectAll();
+                    value.replaceSelection(replacement);
+                    assert expected.name().equals(type.getSelectedItem());
+                    assert arguments.getSize() == 0;
+                    if (cancel) {
+                        type.setSelectedItem("APP");
+                        assert arguments.getSize() == 0;
+                        child(dialog, JOptionPane.class).setValue(JOptionPane.CANCEL_OPTION);
+                    } else {
+                        dialog.getRootPane().getDefaultButton().doClick(0);
+                    }
+                } finally {
+                    dialog.dispose();
+                }
+            }
+        });
+        Link result = new LinkDialog().show(frame, original);
+        if (original == null) {
+            if (cancel) assert result == null;
+            else assert result != null && result.target.equals(LinkTarget.of(expected.name(), replacement, Collections.emptyList(), null));
+            return;
+        }
+        if (cancel) assert result == null;
+        else {
+            String directory = expected == LinkTarget.Kind.APP ? ((ApplicationTarget) original.target).workingDirectory : null;
+            assert result.equals(new Link(original.id, original.name, expected.name(), replacement,
+                    Collections.emptyList(), directory));
+        }
+        assert ((ApplicationTarget) original.target).arguments.equals(Arrays.asList("old", "args"));
+    }
+
     private static void folderDrop(Path root) throws Exception {
         Path folder = Files.createDirectory(root.resolve("source"));
         assert SessionTransferHandler.enumerate(folder).isEmpty();
@@ -27,6 +123,9 @@ public final class EditingCheck {
         assert batch.size() == 2 && batch.get(0).name.equals("A.lnk");
         for (int i = 0; i < 300; i++) Files.createFile(folder.resolve("file " + i));
         assert SessionTransferHandler.enumerate(folder).size() == 302;
+        Files.createFile(folder.resolve("Tool.EXE"));
+        assert SessionTransferHandler.enumerate(folder).stream().anyMatch(link ->
+                link.name.equals("Tool.EXE") && link.target instanceof linkmanager.model.target.ApplicationTarget);
         try {
             SessionTransferHandler.enumerate(root.resolve("absent"));
             throw new AssertionError();
@@ -54,8 +153,24 @@ public final class EditingCheck {
                 try {
                     JComboBox<?> type = child(dialog, JComboBox.class);
                     JTextArea value = child(dialog, JTextArea.class);
+                    JTextField name = child(dialog, JTextField.class);
+                    assert name.isEditable() && name.getText().equals(original == null ? "" : original.name);
                     assert initialType.equals(type.getSelectedItem());
                     assert value.getText().equals(initialValue);
+                    if (original == null) {
+                        value.setText("ping example.org");
+                        assert "PATH".equals(type.getSelectedItem());
+                        value.setText("HTTPS://example.org/tool.exe");
+                        assert "WEB".equals(type.getSelectedItem());
+                        value.setText("tool.EXE");
+                        assert "APP".equals(type.getSelectedItem());
+                        type.setSelectedItem("PATH");
+                        assert value.getText().equals("tool.EXE");
+                        value.setText("another.exe");
+                        assert "PATH".equals(type.getSelectedItem());
+                        checked[0] = true;
+                        return;
+                    }
                     type.setSelectedItem("PATH");
                     assert value.getText().equals("PATH".equals(initialType) ? initialValue : path);
                     type.setSelectedItem("WEB");
@@ -82,9 +197,67 @@ public final class EditingCheck {
         assert checked[0] && result == null;
     }
 
+    private static void fastRename(MainWindow frame, SessionEditor editor, JComponent source,
+            int x, int y, boolean cancel) {
+        boolean tab = source instanceof JTabbedPane;
+        Tab original = editor.tabs().get(0);
+        String name = tab ? original.name : original.sections.get(0).name;
+        boolean[] opened = {false};
+        SwingUtilities.invokeLater(() -> {
+            for (java.awt.Window window : frame.getOwnedWindows()) {
+                if (!(window instanceof JDialog) || !window.isShowing()) continue;
+                JDialog dialog = (JDialog) window;
+                try {
+                    JTextField input = child(dialog, JTextField.class);
+                    opened[0] = name.equals(input.getText());
+                    input.setText("Renamed by dialog");
+                    if (cancel) child(dialog, JOptionPane.class).setValue(JOptionPane.CANCEL_OPTION);
+                    else dialog.getRootPane().getDefaultButton().doClick(0);
+                } finally {
+                    dialog.dispose();
+                }
+            }
+        });
+        for (int click = 1; click <= 2; click++) {
+            source.dispatchEvent(new MouseEvent(source, MouseEvent.MOUSE_CLICKED, 30000 + click * 100,
+                    0, x, y, click, false, MouseEvent.BUTTON1));
+        }
+        assert opened[0];
+        if (!cancel) {
+            Tab changed = editor.tabs().get(0);
+            assert "Renamed by dialog".equals(tab ? changed.name : changed.sections.get(0).name);
+            editor.undo();
+        }
+        assert editor.tabs().get(0).equals(original) && !editor.hasPendingChanges();
+    }
+
     /** Exercise the actual Swing listeners without sending global keyboard or mouse input. */
     private static void interaction(MainWindow frame, SessionEditor editor) {
+        pastedCommand(frame, null, false, false);
+        pastedCommand(frame, null, true, false);
+        Link website = new Link("site", "Site", "WEB", "https://example.org", Collections.emptyList(), null);
+        Link application = new Link("app", "Tool", "APP", "old.exe", Arrays.asList("old", "args"), "D:\\Work");
+        pastedCommand(frame, website, false, false);
+        pastedCommand(frame, application, false, true);
+        assert ((ApplicationTarget) application.target).arguments.equals(Arrays.asList("old", "args"));
+        pastedCommand(frame, application, false, false);
+        replaceApplication(frame, application, "https://example.org/tool.exe", LinkTarget.Kind.WEB, false);
+        replaceApplication(frame, application, "D:\\New Files\\notes.txt", LinkTarget.Kind.PATH, false);
+        replaceApplication(frame, application, "D:\\New Tools\\tool.exe", LinkTarget.Kind.APP, false);
+        replaceApplication(frame, null, "D:\\New Tools\\tool.exe", LinkTarget.Kind.APP, false);
+        replaceApplication(frame, null, "https://example.org/tool.exe", LinkTarget.Kind.WEB, false);
+        replaceApplication(frame, null, "D:\\New Files\\notes.txt", LinkTarget.Kind.PATH, false);
+        replaceApplication(frame, null, "https://example.org/", LinkTarget.Kind.WEB, true);
+        replaceApplication(frame, null, "D:\\notes.txt", LinkTarget.Kind.PATH, true);
+        replaceApplication(frame, application, "\"D:\\New Tools\\tool.exe\"", LinkTarget.Kind.APP, true);
+        replaceApplication(frame, application, "https://example.org/", LinkTarget.Kind.WEB, true);
+        List<Link> dropped = SessionTransferHandler.textLinks(PASTED + "\r\nhttps://example.org/file.exe\n"
+                + "C:\\Program Files\\Tool.exe --open \"two words\" \"\"\nC:\\Notes.txt");
+        assert dropped.size() == 4 && dropped.get(0).target.equals(EXPECTED);
+        assert dropped.get(1).target.kind == LinkTarget.Kind.WEB;
+        assert dropped.get(2).target.equals(EXPECTED) && dropped.get(3).target.kind == LinkTarget.Kind.PATH;
         targetDrafts(frame, null);
+        targetDrafts(frame, new Link("6", "Tool", "PATH", "C:\\tool.exe", Collections.emptyList(), null));
         targetDrafts(frame, new Link("4", "File", "PATH", "C:\\custom.txt", Collections.emptyList(), null));
         targetDrafts(frame, new Link("5", "Example", "WEB", "https://example.org/link-5", Collections.emptyList(), null));
         JTabbedPane tabs = (JTabbedPane) ((JSplitPane) frame.getContentPane()).getTopComponent();
@@ -136,7 +309,7 @@ public final class EditingCheck {
         MenuElement[] path = MenuSelectionManager.defaultManager().getSelectedPath();
         JPopupMenu context = (JPopupMenu) path[0];
         assert find(context, "Run Links").isEnabled();
-        assert find(context,"Edit Link Target") == null;
+        assert find(context,"Edit Link") == null;
         assert find(context,"Move to Tab") != null;
         assert list.getSelectedIndices().length == 2;
         context.setVisible(false);
@@ -154,10 +327,84 @@ public final class EditingCheck {
         }
         JPopupMenu single = (JPopupMenu) MenuSelectionManager.defaultManager().getSelectedPath()[0];
         assert find(single, "Run Link").isEnabled();
+        assert find(single, "Edit Link").isEnabled() && find(single, "Rename Link") == null;
         assert find(single, "Delete Link").getActionCommand().equals("Delete Selected Links");
         single.setVisible(false);
         for (java.awt.event.MouseListener listener : list.getMouseListeners()) {
             if (!(listener instanceof InlineRenameEditor)) continue;
+            int targetX = header.getHeaderRect(2).x + 5;
+            int typeX = header.getHeaderRect(1).x + 5;
+            for (int x : new int[]{4, typeX, targetX}) {
+                boolean[] opened = {false};
+                SwingUtilities.invokeLater(() -> {
+                    for (java.awt.Window window : frame.getOwnedWindows()) {
+                        if (!(window instanceof JDialog) || !window.isShowing()) continue;
+                        opened[0] = "Edit Link".equals(((JDialog) window).getTitle())
+                                && first.link.name.equals(child(window, JTextField.class).getText())
+                                && first.link.target.value.equals(child(window, JTextArea.class).getText());
+                        window.dispose();
+                    }
+                });
+                for (int click = 1; click <= 2; click++) {
+                    listener.mouseClicked(new MouseEvent(list, MouseEvent.MOUSE_CLICKED, 6000 + click * 100,
+                            0, x, cell.y + 2, click, false, MouseEvent.BUTTON1));
+                }
+                assert opened[0] && editor.revision() == original;
+            }
+            for (int click = 1; click <= 2; click++) {
+                listener.mouseClicked(new MouseEvent(list, MouseEvent.MOUSE_CLICKED, 8000 + click * 800,
+                        0, typeX, cell.y + 2, 1, false, MouseEvent.BUTTON1));
+            }
+            JPopupMenu types = (JPopupMenu) MenuSelectionManager.defaultManager().getSelectedPath()[0];
+            assert find(types, "PATH").isSelected() && types.getComponentCount() == 4;
+            types.setVisible(false);
+            find(types, "APP").doClick(0);
+            SessionRow appRow = frame.listAt(0).getModel().getElementAt(1);
+            assert appRow.link.target.kind == LinkTarget.Kind.APP;
+            assert appRow.targetText.equals("\"" + first.link.target.value + "\"");
+            try {
+                assert SessionReader.read(new ByteArrayInputStream(SessionWriter.encode(editor.tabs()))).equals(editor.tabs());
+            } catch (java.io.IOException failure) {
+                throw new AssertionError(failure);
+            }
+            list.setSelectedIndex(1);
+            for (int click = 1; click <= 2; click++) {
+                listener.mouseClicked(new MouseEvent(list, MouseEvent.MOUSE_CLICKED, 9000 + click * 800,
+                        0, targetX, cell.y + 2, 1, false, MouseEvent.BUTTON1));
+            }
+            JTextField command = (JTextField) frame.getLayeredPane().getComponentsInLayer(JLayeredPane.POPUP_LAYER)[0];
+            assert command.getText().equals(appRow.targetText);
+            command.setText("\"D:\\New Tools\\tool.exe\" --file \"two words\" \"\"");
+            command.postActionEvent();
+            SessionRow updated = frame.listAt(0).getModel().getElementAt(1);
+            ApplicationTarget app = (ApplicationTarget) updated.link.target;
+            assert app.value.equals("D:\\New Tools\\tool.exe");
+            assert app.arguments.equals(Arrays.asList("--file", "two words", ""));
+            assert updated.targetText.equals("\"D:\\New Tools\\tool.exe\" \"--file\" \"two words\" \"\"");
+            editor.undo();
+            editor.undo();
+            assert !editor.hasPendingChanges();
+            String[] targets = {"https://example.org/file.exe", "D:\\Tools\\New.EXE", "D:\\Notes.txt"};
+            String[] kinds = {"WEB", "APP", "PATH"};
+            for (int i = 0; i < targets.length; i++) {
+                list.setSelectedIndex(1);
+                for (int click = 1; click <= 2; click++) {
+                    listener.mouseClicked(new MouseEvent(list, MouseEvent.MOUSE_CLICKED,
+                            10000 + i * 2000 + click * 800, 0, targetX, cell.y + 2,
+                            1, false, MouseEvent.BUTTON1));
+                }
+                JTextField target = (JTextField) frame.getLayeredPane().getComponentsInLayer(JLayeredPane.POPUP_LAYER)[0];
+                assert target.getText().equals(first.link.target.value);
+                target.setText(targets[i]);
+                target.postActionEvent();
+                Link changed = editor.tabs().get(0).sections.get(0).links.get(0);
+                assert changed.target.kind.name().equals(kinds[i]) && changed.target.value.equals(targets[i]);
+                assert changed.name.equals(first.link.name) && changed.entryKey.equals(first.link.entryKey);
+                editor.undo();
+                assert !editor.hasPendingChanges();
+            }
+            list.setSelectedIndex(1);
+            SessionEditor.Revision beforeRename = editor.revision();
             for (int pass = 0; pass < 2; pass++) {
                 for (int click = 0; click < 2; click++) {
                     listener.mouseClicked(new java.awt.event.MouseEvent(list, java.awt.event.MouseEvent.MOUSE_CLICKED,
@@ -169,7 +416,7 @@ public final class EditingCheck {
                 if (pass == 0) {
                     field.getActionForKeyStroke(KeyStroke.getKeyStroke("ESCAPE")).actionPerformed(
                             new java.awt.event.ActionEvent(field,0,"escape"));
-                    assert editor.revision() == original;
+                    assert editor.revision() == beforeRename;
                 } else {
                     field.postActionEvent();
                     assert editor.tabs().get(0).sections.get(0).links.get(0).name.equals("Inline");
@@ -177,6 +424,48 @@ public final class EditingCheck {
                 }
             }
         }
+        Section section = editor.tabs().get(0).sections.get(0);
+        for (int pass = 0; pass < 2; pass++) {
+            list.setSelectedIndex(0);
+            SessionEditor.Revision before = editor.revision();
+            for (int click = 0; click < 2; click++) {
+                list.dispatchEvent(new MouseEvent(list, MouseEvent.MOUSE_CLICKED,
+                        20000 + pass * 2000 + click * 800, 0, 4, 3, 1, false, MouseEvent.BUTTON1));
+                assert list.getSelectedIndices().length == section.links.size() + 1;
+            }
+            JTextField field = (JTextField) frame.getLayeredPane().getComponentsInLayer(JLayeredPane.POPUP_LAYER)[0];
+            assert field.getText().equals(section.name);
+            field.setText("New section name");
+            if (pass == 0) {
+                field.getActionForKeyStroke(KeyStroke.getKeyStroke("ESCAPE")).actionPerformed(
+                        new java.awt.event.ActionEvent(field, 0, "escape"));
+                assert editor.revision() == before;
+            } else {
+                field.postActionEvent();
+                Section renamed = editor.tabs().get(0).sections.get(0);
+                assert renamed.name.equals("New section name") && renamed.links.equals(section.links);
+                editor.undo();
+                assert editor.tabs().get(0).sections.get(0).equals(section);
+            }
+        }
+        java.awt.Rectangle tabBounds = tabs.getBoundsAt(0);
+        int tabX = tabBounds.x + tabBounds.width / 2;
+        int tabY = tabBounds.y + tabBounds.height / 2;
+        for (boolean cancel : new boolean[]{true, false}) {
+            list.setSelectedIndex(0);
+            fastRename(frame, editor, list, 4, 3, cancel);
+            fastRename(frame, editor, tabs, tabX, tabY, cancel);
+        }
+        for (int click = 0; click < 2; click++) {
+            tabs.dispatchEvent(new MouseEvent(tabs, MouseEvent.MOUSE_CLICKED, 32000 + click * 800,
+                    0, tabX, tabY, 1, false, MouseEvent.BUTTON1));
+        }
+        JTextField tabName = (JTextField) frame.getLayeredPane().getComponentsInLayer(JLayeredPane.POPUP_LAYER)[0];
+        assert tabName.getText().equals(editor.tabs().get(0).name);
+        tabName.setText("Inline tab");
+        tabName.postActionEvent();
+        assert editor.tabs().get(0).name.equals("Inline tab");
+        editor.undo();
         JMenu edit = frame.getJMenuBar().getMenu(1);
         find(edit.getPopupMenu(),"Add Tab").doClick(0);
         assert tabs.getTabCount() == 21 && tabs.getSelectedIndex() == 1;

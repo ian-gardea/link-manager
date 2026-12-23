@@ -82,7 +82,7 @@ FileMenuCheck invokes menu items on the EDT, checks accelerator assignments, dri
 | XML and 1.0 conversion | Round-trip all four target types, Unicode, duplicate names, empty sections and quoted arguments. Reject incomplete, unsupported and structurally invalid XML and external entity resolution. Check blank and populated 1.0 conversion, separator boundaries, retained tabs, ordered CUSTOM_VAR reporting and exact preservation of original bytes. Use the private 1.0 source and samples only as local references. Use synthetic or sanitized fixtures in the repository and controlled targets for launch tests. |
 | Windows storage and recovery | Exercise each confirmed-write boundary with process kills and simulated sudden power loss, including separate program and session volumes. Verify exact prior bytes before reopening an affected uncommitted file, and verify durable committed bytes and replay of settings and retirement effects after commit. Exercise the startup error flow when reconciliation is blocked. Test Save As cancellation and denial, and verify successful recovery retires the exact backup at its origin while independent backups remain eligible. |
 | Capture and responsiveness | Use 20 tabs, 100 sections and 5,000 links. During continuous editing and concurrent Save and launch, record edit, sampling and durable publication times. Require a complete usable capture covering each still-pending revision within 10 seconds. Verify capture leaves saved bytes and the startup path intact. Run five trials per NFR-05 action and record every timing. |
-| Swing and launch | Check menus, focus, shortcuts, drag-and-drop, Undo, offline Help, and notifications across logging levels. Right-click a section header and verify that **Add Link** inserts into the clicked section, including when it is empty or another section is selected. Verify that the active sort is preserved. Verify name-only link rows, interactive selection checkboxes if present, and a prefilled **Edit Link Target** dialog from the link context menu. Verify that accepting edits updates the target and canceling preserves it. Use controlled PATH, WEB, APP and CMD entries to verify visible-order dispatch, continuation after failures, and per-link activity guards. WEB goes to the default browser, which controls tab or window placement. Multiple CMD entries share one visible console and pause once after the last command. |
+| Swing and launch | Check menus, focus, shortcuts, drag-and-drop, Undo, offline Help, and notifications across logging levels. Right-click a section header and verify that **Add Link** inserts into the clicked section, including when it is empty or another section is selected. Verify that the active sort is preserved. Verify name-only link rows, interactive selection checkboxes if present, and a prefilled **Edit Link** dialog from the link context menu. Verify that one undo restores both name and target after editing them together and canceling preserves both. Use controlled PATH, WEB, APP and CMD entries to verify visible-order dispatch, continuation after failures, and per-link activity guards. WEB goes to the default browser, which controls tab or window placement. Multiple CMD entries share one visible console and pause once after the last command. |
 
 ## Release qualification
 
@@ -98,7 +98,7 @@ These are historical results for the initial editing implementation. Later check
 | --- | --- | --- |
 | Tabs | Add Tab, Rename Tab, Delete Tab, Delete All Sections and Links, automatic names, Default replacement, confirmation for populated tabs and clearing | Creation and undo through Swing, model clear/delete/rename. Manually check all tab popup confirmation paths. |
 | Sections | Add Section after manual anchor, Rename Section, Delete Section and Merge, Delete Section and Links | Model splits, adjacent and nonadjacent deletion, leading repair and undo. Exercise both popup choices manually. |
-| Links | Add Link, Rename Link, Edit Link Target, PATH/WEB/APP/CMD, browsing, ordered literal arguments | Target model edits, Unicode, XML, invalid addresses, empty and quoted arguments. Manually check picker navigation and all target-type transitions. |
+| Links | Add Link, Edit Link, PATH/WEB/APP/CMD, browsing, ordered literal arguments | Target model edits, Unicode, XML, invalid addresses, empty and quoted arguments. Manually check picker navigation and all target-type transitions. |
 | Selection | Ctrl/Shift selection, same-kind filtering, right-click targeting, section clicks select the header and its links, Ctrl+A selects the section then the entire tab including headers, Delete button and Delete Selected Links | Scripted mixed and staged selections, popup visibility and canceled deletion. Check physical modifier gestures, menu focus and text entry. |
 | Movement | Move to Tab with optional section, same-tab link drops, header boundary relocation | Model cross-tab moves, Swing drop helper, atomic undo. Check pointer hit testing at edges and empty destinations under each sort. |
 | Window layout | Move and resize the frame, drag the notification divider and reopen. Repeat maximized and with a disconnected monitor. | Check restored bounds, accessible title bar, divider position and unchanged session history. |
@@ -250,8 +250,8 @@ $primary.Id
 
 | Context | Required observations |
 |---|---|
-| One link | Add Link, Add Section, Rename Link, Edit Link Target, Move to Tab if possible, Select All and Delete Selected Links |
-| Several links | Preserve selected group, omit single rename and target editing, retain eligible move and delete |
+| One link | Add Link, Add Section, Edit Link, Move to Tab if possible, Select All and Delete Selected Links |
+| Several links | Preserve selected group, omit Edit Link, retain eligible move and delete |
 | Headers | Add Link, Add Section, Rename Section for clicked header, Select All and both section deletion choices in popup. No link target or move |
 | Empty list space | Creation commands without stale selection actions |
 | Tab | Add, Rename, Delete, clear contents and checked Sort mode |
@@ -323,7 +323,7 @@ For each variant add a PATH link named New targeting `new file.txt`. Verify its 
 ### L02 Round-trip each target type
 
 1. Use a fresh working copy of the baseline. Add the examples below into Vacant in order, selecting the previous link before the next addition. Enter values literally without Markdown backticks. Never launch them.
-2. For each, reopen Edit Link Target and inspect every field. Cancel. Save with Ctrl+S and confirm. Close normally, restart with `$primary = Start-EditingLab` and inspect again.
+2. For each, reopen Edit Link and inspect every field. Cancel. Save with Ctrl+S and confirm. Close normally, restart with `$primary = Start-EditingLab` and inspect again.
 3. Close normally before inspecting the saved XML read-only. Compare decoded values, including spaces and argument order. Relaunch and reset with a fresh baseline copy.
 
 | Name and type | Input |
@@ -348,7 +348,7 @@ For each variant add a PATH link named New targeting `new file.txt`. Verify its 
 ### L04 Change target types without changing identity
 
 1. Inspect Echo via its popup. Verify executable, empty argument, quoted second argument and directory against A01’s fixture. Cancel.
-2. Under Type sort, change Echo via Edit > Edit Link Target to WEB using L02’s URL. Confirm, inspect its position and reopen the dialog. Undo once.
+2. Under Type sort, change Echo via Edit > Edit Link to WEB using L02’s URL. Confirm, inspect its position and reopen the dialog. Undo once.
 3. Repeat APP → CMD, CMD → PATH, PATH → APP and WEB → PATH using suitable L02 examples. Cancel first, then accept each transition and undo it.
 4. Rename Echo through the popup, then through Edit. Check the arguments and directory after each rename. Undo each.
 
@@ -414,7 +414,7 @@ For each variant add a PATH link named New targeting `new file.txt`. Verify its 
 ### F01 Import into an empty automatic tab
 
 1. Open Tab 1. Drag the **Inbox folder itself** from Explorer into its list. Wait for the notification.
-2. Inspect all three links with Edit Link Target. Check the tab name and section. Undo once.
+2. Inspect all three links with Edit Link. Check the tab name and section. Undo once.
 
 **Pass:** Tab becomes Inbox with Default containing A.txt, b two.txt, c☃.txt in that order. Each is an absolute PATH to the corresponding file. Neither Nested nor ignore.txt appears. The notification reports three imported links. One Undo restores empty automatic Tab 1.
 
@@ -622,7 +622,7 @@ $main = Start-LaunchLab
 2. Right-click Folder shortcut and choose Run Selected Links. Check the Explorer path. Close that window.
 3. Focus Windows folder in the list and press R. Close the Windows directory without changing anything.
 4. On Launch select Alpha page and click Run. Close only the lab browser tab.
-5. Click the same link name twice about 800 ms apart. Type R in the rename field, then Escape. Open Edit Link Target, type R in the address field and cancel.
+5. Click the same link name twice about 800 ms apart. Type R in the rename field, then Escape. Open Edit Link, type R in the address field and cancel.
 
 **Expected** — The Unicode report contains “Phase 7 local file opened.” The shortcut opens lab\Work Area. The environment token opens the Windows folder. The default browser shows “Phase 7 browser check passed.” Each invocation retains selection and shows one accepted link. Typing in either editor changes text only. There is no new launch notification, rename or target change. The query token stays out of notifications.
 

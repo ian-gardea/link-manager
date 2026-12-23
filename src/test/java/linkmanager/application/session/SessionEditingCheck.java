@@ -81,7 +81,7 @@ public final class SessionEditingCheck {
                 new Link("app","雪","APP","a b.exe",Arrays.asList("", "\"x\"", "  y "),"dir name"),
                 new Link("cmd","雪","CMD"," echo \"x\" | find & echo > out ",Collections.emptyList(),null))) {
             check(e, () -> e.commands(0).insert(first,Collections.singletonList(target),null));
-            check(e, () -> e.commands(0).updateLinkTarget(first,one,target.target));
+            check(e, () -> e.commands(0).editLink(first, one, target.name, target.target));
         }
         try {
             e.commands(0).addSection(first,"  ");

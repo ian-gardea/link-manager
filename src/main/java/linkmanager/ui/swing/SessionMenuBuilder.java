@@ -170,8 +170,7 @@ final class SessionMenuBuilder {
             } else {
                 if (focusList == null) menu.add(runItem(null, selection.size()));
                 if (selection.size() == 1) {
-                    menu.add(menuItem("Rename Link", null, tab, row, selection));
-                    menu.add(menuItem("Edit Link Target", null, tab, row, selection));
+                    menu.add(menuItem("Edit Link", null, tab, row, selection));
                 }
                 if (hasOtherTab) {
                     menu.add(menuItem("Move to Tab", null, tab, row, selection));

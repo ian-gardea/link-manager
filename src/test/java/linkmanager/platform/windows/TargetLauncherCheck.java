@@ -5,6 +5,7 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.io.*;
 import linkmanager.model.target.*;
+import linkmanager.application.launch.WindowsCommandLine;
 
 /** Disposable native probes. The child records its actual working directory and argv. */
 public final class TargetLauncherCheck {
@@ -29,8 +30,10 @@ public final class TargetLauncherCheck {
             line.add("雪");
             line.set(1, line.get(1) + File.pathSeparator + new File(com.sun.jna.Native.class
                     .getProtectionDomain().getCodeSource().getLocation().toURI()));
-            platform.dispatch(new ApplicationTarget(System.getProperty("java.home") + "\\bin\\java.exe", line,
-                    work.toString())).get().toCompletableFuture().get(10, TimeUnit.SECONDS);
+            String exe = System.getProperty("java.home") + "\\bin\\java.exe";
+            ApplicationTarget parsed = WindowsCommandLine.parse(WindowsCommandLine.format(exe, line), work.toString());
+            assert parsed.equals(new ApplicationTarget(exe, line, work.toString()));
+            platform.dispatch(parsed).get().toCompletableFuture().get(10, TimeUnit.SECONDS);
             assert Files.readAllLines(work.resolve("native.txt")).get(0).contains("雪");
             assert Files.readAllLines(work.resolve("result.txt")).subList(0, values.size()).equals(values);
             System.out.println("Application passed");
@@ -48,7 +51,7 @@ public final class TargetLauncherCheck {
             create.environment().put("LM_SHORTCUT", staging.toString());
             create.environment().put("LM_EXE", System.getProperty("java.home") + "\\bin\\javaw.exe");
             create.environment().put("LM_WORK", staging.getParent().toString());
-            create.environment().put("LM_ARGS", "-cp " + WindowsTargetLauncher.quote(line.get(1))
+            create.environment().put("LM_ARGS", "-cp " + WindowsCommandLine.quote(line.get(1))
                     + " " + TargetLauncherCheck.class.getName() + " shortcut");
             if (create.inheritIO().start().waitFor() != 0) throw new AssertionError("Shortcut setup failed");
             Files.move(staging, shortcut);

@@ -2,9 +2,14 @@ package linkmanager.ui.swing;
 
 import java.util.*;
 import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.text.*;
+import linkmanager.application.launch.WindowsCommandLine;
 import linkmanager.application.session.SessionValidator;
 import linkmanager.model.Link;
 import linkmanager.model.target.ApplicationTarget;
+import linkmanager.model.target.LinkTarget;
 
 /** Collects literal targets on the EDT. Each APP argument has its own editable row. */
 final class LinkDialog {
@@ -14,12 +19,77 @@ final class LinkDialog {
     private final JComboBox<String> type = new JComboBox<>(new String[]{"PATH","WEB","APP","CMD"});
     private final DefaultListModel<String> arguments = new DefaultListModel<>();
     private final JList<String> list = new JList<>(arguments);
+    private boolean automatic;
+    private boolean inferring;
+    private boolean edited;
+    private boolean browsing;
+
+    /** Interpret a full replacement while leaving partial edits and manual overrides alone. */
+    private final class TargetPaste extends DocumentFilter {
+        @Override public void replace(FilterBypass bypass, int offset, int length, String text,
+                AttributeSet attributes) throws BadLocationException {
+            if (text != null && text.length() > 1 && offset == 0 && length == bypass.getDocument().getLength()
+                    && (automatic || "APP".equals(type.getSelectedItem()))) {
+                LinkTarget parsed;
+                try {
+                    parsed = WindowsCommandLine.inferTarget(text, null);
+                } catch (IllegalArgumentException incomplete) {
+                    // Leave incomplete quotes editable. Validate the completed line on OK.
+                    super.replace(bypass, offset, length, text, attributes);
+                    return;
+                }
+                if (automatic || parsed instanceof ApplicationTarget) {
+                    super.replace(bypass, offset, length, parsed.value, attributes);
+                    if (automatic) {
+                        edited = true;
+                        suggestType(parsed.kind.name());
+                    }
+                    if (parsed instanceof ApplicationTarget) {
+                        List<String> incoming = ((ApplicationTarget) parsed).arguments;
+                        if (!browsing || !incoming.isEmpty()) {
+                            arguments.clear();
+                            incoming.forEach(arguments::addElement);
+                        }
+                    }
+                    return;
+                }
+            }
+            super.replace(bypass, offset, length, text, attributes);
+        }
+    }
+
+    private void inferType() {
+        if (!automatic || !arguments.isEmpty() || !directory.getText().isEmpty()) return;
+        edited = true;
+        String suggested;
+        try {
+            suggested = WindowsCommandLine.inferTarget(target.getText(), null).kind.name();
+        } catch (IllegalArgumentException incomplete) {
+            return;
+        }
+        suggestType(suggested);
+    }
+
+    private void suggestType(String suggested) {
+        if (suggested.equals(type.getSelectedItem())) return;
+        inferring = true;
+        try {
+            type.setSelectedItem(suggested);
+        } finally {
+            inferring = false;
+        }
+    }
 
     private void browse(java.util.function.Consumer<String> field, int mode) {
         JFileChooser chooser = new JFileChooser();
         chooser.setFileSelectionMode(mode);
         if (chooser.showOpenDialog(target) == JFileChooser.APPROVE_OPTION) {
-            field.accept(chooser.getSelectedFile().getAbsolutePath());
+            browsing = true;
+            try {
+                field.accept(chooser.getSelectedFile().getAbsolutePath());
+            } finally {
+                browsing = false;
+            }
         }
     }
 
@@ -51,16 +121,32 @@ final class LinkDialog {
         drafts.put("WEB", "https://www.google.com");
         drafts.put("APP", "C:\\Program Files\\Example\\Example.exe");
         drafts.put("CMD", "ping www.google.com");
-        if (old == null) target.setText(drafts.get(type.getSelectedItem()));
+        if (old == null) {
+            target.setText(drafts.get(type.getSelectedItem()));
+            target.getDocument().addDocumentListener(new DocumentListener() {
+                public void insertUpdate(DocumentEvent event) { inferType(); }
+                public void removeUpdate(DocumentEvent event) { inferType(); }
+                public void changedUpdate(DocumentEvent event) { inferType(); }
+            });
+        }
+        // Install after loading the saved fields so opening a link never reinterprets it.
+        automatic = true;
+        ((AbstractDocument) target.getDocument()).setDocumentFilter(new TargetPaste());
         type.addItemListener(event -> {
+            if ((old != null || inferring) && event.getStateChange() == java.awt.event.ItemEvent.DESELECTED
+                    && "APP".equals(event.getItem())) arguments.clear();
+            if (inferring) return;
+            automatic = false;
             String kind = (String) event.getItem();
             if (event.getStateChange() == java.awt.event.ItemEvent.DESELECTED) {
                 drafts.put(kind, target.getText());
+            } else if (edited) {
+                // Carry the inferred target into the first manual override.
+                edited = false;
             } else {
                 target.setText(drafts.getOrDefault(kind, ""));
             }
         });
-        name.setEditable(old == null);
         JPanel form = new JPanel();
         form.setLayout(new BoxLayout(form, BoxLayout.Y_AXIS));
         form.add(new JLabel("Display name"));
@@ -108,14 +194,30 @@ final class LinkDialog {
             browse.setVisible(i == 0 || i == 2);
             if (form.isShowing()) SwingUtilities.getWindowAncestor(form).pack();
         };
-        type.addActionListener(e -> update.run());
+        type.addActionListener(e -> {
+            if (!inferring) automatic = false;
+            update.run();
+        });
         update.run();
-        while (JOptionPane.showConfirmDialog(parent, form, old == null ? "Add Link" : "Edit Link Target",
+        while (JOptionPane.showConfirmDialog(parent, form, old == null ? "Add Link" : "Edit Link",
                 JOptionPane.OK_CANCEL_OPTION, JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
             boolean executable = type.getSelectedIndex() == 2;
             try {
+                String value = target.getText();
+                if (old == null && executable) {
+                    LinkTarget parsed = WindowsCommandLine.inferTarget(value, null);
+                    if (parsed instanceof ApplicationTarget) {
+                        ApplicationTarget appTarget = (ApplicationTarget) parsed;
+                        value = appTarget.value;
+                        if (!appTarget.arguments.isEmpty()) {
+                            target.setText(value);
+                            arguments.clear();
+                            appTarget.arguments.forEach(arguments::addElement);
+                        }
+                    }
+                }
                 Link result = new Link(old == null ? UUID.randomUUID().toString() : old.id,
-                        old == null ? name.getText() : old.name, (String) type.getSelectedItem(), target.getText(),
+                        name.getText(), (String) type.getSelectedItem(), value,
                         executable ? Collections.list(arguments.elements()) : Collections.emptyList(),
                         executable && !directory.getText().isEmpty() ? directory.getText() : null);
                 return result.equals(old) ? old : SessionValidator.validate(result);

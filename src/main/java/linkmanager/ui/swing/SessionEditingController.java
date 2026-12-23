@@ -5,7 +5,11 @@ import java.util.List;
 import java.util.stream.Collectors;
 import javax.swing.*;
 import linkmanager.application.session.*;
+import linkmanager.application.launch.WindowsCommandLine;
 import linkmanager.model.*;
+import linkmanager.model.target.ApplicationTarget;
+import linkmanager.model.target.CommandTarget;
+import linkmanager.model.target.LinkTarget;
 
 /** Coordinates prompts and commands against one captured selection on the EDT. */
 final class SessionEditingController {
@@ -94,6 +98,39 @@ final class SessionEditingController {
         else edits.renameSection(row.section, value);
     }
 
+    void editTarget(String value) {
+        if (before != editor.revision() || value.equals(row.targetText)) return;
+        LinkTarget old = row.link.target;
+        if (old.kind == LinkTarget.Kind.CMD) {
+            applyTarget(new CommandTarget(value));
+            return;
+        }
+        applyTarget(WindowsCommandLine.inferTarget(value, old instanceof ApplicationTarget ? (ApplicationTarget) old : null));
+    }
+
+    void editType(LinkTarget.Kind kind) {
+        LinkTarget old = row.link.target;
+        if (before != editor.revision() || kind == old.kind) return;
+        if (kind == LinkTarget.Kind.APP && old.kind == LinkTarget.Kind.CMD) {
+            applyTarget(WindowsCommandLine.parse(old.value, null));
+        } else {
+            applyTarget(LinkTarget.of(kind.name(), old.value, Collections.emptyList(), null));
+        }
+    }
+
+    private void applyTarget(LinkTarget changed) {
+        Link link = row.link;
+        ApplicationTarget app = link.target instanceof ApplicationTarget ? (ApplicationTarget) link.target : null;
+        if (app != null && changed.kind != LinkTarget.Kind.APP
+                && (!app.arguments.isEmpty() || app.workingDirectory != null)) {
+            SessionValidator.validate(link.revised(link.name, changed));
+            String message = "Change to " + changed.kind + " and remove the application arguments and working directory?";
+            if (JOptionPane.showConfirmDialog(tabs, message, "Change link type",
+                    JOptionPane.OK_CANCEL_OPTION) != JOptionPane.OK_OPTION) return;
+        }
+        if (before == editor.revision()) edits.editLink(row.section, link, link.name, changed);
+    }
+
     /** Run a menu command. Modal cancellation and stale prompts leave history unchanged. */
     void run(String command) {
         if (before != editor.revision()) return;
@@ -113,10 +150,9 @@ final class SessionEditingController {
                 break;
             case "Add Section":
             case "Rename Tab":
-            case "Rename Link":
             case "Rename Section":
                 String initial = command.equals("Add Section") ? "" : row == null ? tab.name
-                        : row.link == null ? row.section.name : row.link.name;
+                        : row.section.name;
                 while (true) {
                     String value = JOptionPane.showInputDialog(tabs, command, initial);
                     if (value == null) return;
@@ -141,10 +177,10 @@ final class SessionEditingController {
                     selectAdded(added.id);
                 }
                 break;
-            case "Edit Link Target":
+            case "Edit Link":
                 Link changed = new LinkDialog().show(tabs, row.link);
                 if (changed != null && changed != row.link && before == editor.revision()) {
-                    edits.updateLinkTarget(row.section, row.link, changed.target);
+                    edits.editLink(row.section, row.link, changed.name, changed.target);
                 }
                 break;
             case "Delete Selected Links":

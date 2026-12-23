@@ -37,7 +37,7 @@ final class SessionRowRenderer extends JPanel implements ListCellRenderer<Sessio
         }
         fields[0].getListCellRendererComponent(list, row.link.name, index, selected, focus);
         fields[1].getListCellRendererComponent(list, row.link.target.kind.name(), index, selected, false);
-        fields[2].getListCellRendererComponent(list, row.link.target.value, index, selected, false);
+        fields[2].getListCellRendererComponent(list, row.targetText, index, selected, false);
         return this;
     }
 
@@ -63,7 +63,7 @@ final class SessionRowRenderer extends JPanel implements ListCellRenderer<Sessio
         TableColumnModel columns = header.getColumnModel();
         int col = columns.getColumnIndexAtX(event.getX());
         if (row.link == null || col < 0 || columns.getColumn(col) != header.target) return null;
-        String value = row.link.target.value;
+        String value = row.targetText;
         return list.getFontMetrics(list.getFont()).stringWidth(value) + 4 > header.target.getWidth() ? value : null;
     }
 }

@@ -8,6 +8,7 @@ import java.util.concurrent.*;
 import linkmanager.application.port.ConsoleBatch;
 import linkmanager.model.target.CommandTarget;
 import static linkmanager.platform.windows.WindowsTargetLauncher.*;
+import static linkmanager.application.launch.WindowsCommandLine.quote;
 
 /** One pipe worker per live batch. Commands never appear in files or helper startup arguments. */
 final class WindowsConsoleBatch implements ConsoleBatch {

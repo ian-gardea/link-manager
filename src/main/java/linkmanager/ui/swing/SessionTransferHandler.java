@@ -7,12 +7,14 @@ import java.awt.datatransfer.DataFlavor;
 import java.nio.file.*;
 import java.util.*;
 import linkmanager.application.session.SessionEditCommands;
+import linkmanager.application.launch.WindowsCommandLine;
 import java.util.List;
 import javax.swing.JComponent;
 import javax.swing.JList;
 import javax.swing.TransferHandler;
 import linkmanager.application.session.SessionEditor;
 import linkmanager.model.Link;
+import linkmanager.model.target.LinkTarget;
 import linkmanager.model.Section;
 
 /** Handles local link drags in one tab on the Swing event thread. */
@@ -60,9 +62,34 @@ final class SessionTransferHandler extends TransferHandler {
     @Override
     public boolean canImport(TransferSupport support) {
         if (!list.isEnabled() || !support.isDrop() || support.getComponent() != list) return false;
-        if (support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) return true;
-        return dragged != null && editor.revision() == revision && (dragged.get(0).link == null
-                || ((JList.DropLocation) support.getDropLocation()).getIndex() > 0);
+        if (dragged != null) {
+            return editor.revision() == revision && (dragged.get(0).link == null
+                    || ((JList.DropLocation) support.getDropLocation()).getIndex() > 0);
+        }
+        if (!support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)
+                && !support.isDataFlavorSupported(DataFlavor.stringFlavor)) return false;
+        int actions = support.getSourceDropActions();
+        if ((actions & COPY) != 0) support.setDropAction(COPY);
+        else if ((actions & LINK) != 0) support.setDropAction(LINK);
+        else return false;
+        return true;
+    }
+
+    static List<Link> textLinks(String text) {
+        List<Link> links = new ArrayList<>();
+        for (String line : text.split("\\R")) {
+            String value = line.trim();
+            if (value.isEmpty()) continue;
+            LinkTarget target = WindowsCommandLine.inferTarget(value, null);
+            links.add(new Link(UUID.randomUUID().toString(), target.value, target));
+        }
+        return links;
+    }
+
+    private static Link fileLink(Path path) {
+        String value = path.toAbsolutePath().toString();
+        return new Link(UUID.randomUUID().toString(), path.getFileName().toString(),
+                LinkTarget.infer(value).name(), value, Collections.emptyList(), null);
     }
 
     /** Enumerate immediate regular files on a worker, never following directory links. */
@@ -72,8 +99,7 @@ final class SessionTransferHandler extends TransferHandler {
             for (Path path : entries) {
                 if (Files.readAttributes(path, java.nio.file.attribute.BasicFileAttributes.class,
                         LinkOption.NOFOLLOW_LINKS).isRegularFile()) {
-                    links.add(new Link(UUID.randomUUID().toString(), path.getFileName().toString(), "PATH",
-                            path.toAbsolutePath().toString(), Collections.emptyList(), null));
+                    links.add(fileLink(path));
                 }
             }
         }
@@ -86,37 +112,48 @@ final class SessionTransferHandler extends TransferHandler {
         int gap = ((JList.DropLocation) support.getDropLocation()).getIndex();
         if (dragged != null) return move(dragged, gap);
         try {
-            List<?> files = (List<?>) support.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
-            if (files.size() != 1) {
-                report.accept("Drop one folder at a time.");
-                return false;
-            }
-            Path folder = ((java.io.File) files.get(0)).toPath();
             SessionEditCommands edits = editor.commands(index);
             Object anchor = gap <= 0 ? null : list.getModel().getElementAt(gap - 1).item();
+            if (!support.isDataFlavorSupported(DataFlavor.javaFileListFlavor)) {
+                String text = (String) support.getTransferable().getTransferData(DataFlavor.stringFlavor);
+                return edits.insert(anchor, textLinks(text), null);
+            }
+            List<?> files = (List<?>) support.getTransferable().getTransferData(DataFlavor.javaFileListFlavor);
+            if (files.isEmpty()) return false;
             new javax.swing.SwingWorker<List<Link>, Void>() {
+                private String title;
+
                 @Override protected List<Link> doInBackground() throws Exception {
-                    return enumerate(folder);
+                    List<Link> links = new ArrayList<>();
+                    for (Object file : files) {
+                        Path path = ((java.io.File) file).toPath();
+                        if (Files.isDirectory(path)) {
+                            if (files.size() != 1) throw new java.io.IOException("Drop one folder at a time.");
+                            if (path.getFileName() != null) title = path.getFileName().toString();
+                            return enumerate(path);
+                        }
+                        links.add(fileLink(path));
+                    }
+                    return links;
                 }
 
                 @Override protected void done() {
                     if (!list.isShowing() || !list.isEnabled()) {
-                        report.accept("Folder import canceled because the destination changed.");
+                        report.accept("Import canceled because the destination changed.");
                         return;
                     }
                     try {
                         List<Link> links = get();
-                        String title = folder.getFileName() == null ? null : folder.getFileName().toString();
                         if (links.isEmpty()) report.accept("No immediate files found.");
-                        else if (!edits.insert(anchor, links, title)) report.accept("Session changed. Drop the folder again.");
+                        else if (!edits.insert(anchor, links, title)) report.accept("Session changed. Drop the files again.");
                     } catch (Exception error) {
-                        report.accept("Cannot import " + folder + " - " + error.getMessage());
+                        report.accept("Cannot import files - " + error.getMessage());
                     }
                 }
             }.execute();
             return true;
         } catch (Exception error) {
-            report.accept("Drop one folder. " + error.getMessage());
+            report.accept("Cannot import links - " + error.getMessage());
             return false;
         }
     }

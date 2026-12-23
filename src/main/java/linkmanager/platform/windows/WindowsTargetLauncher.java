@@ -7,6 +7,7 @@ import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
 import linkmanager.application.port.*;
+import linkmanager.application.launch.WindowsCommandLine;
 import linkmanager.model.target.*;
 
 /** Unicode Windows dispatch. Owns wait handles until exit, loss of status or shutdown. */
@@ -104,24 +105,6 @@ public final class WindowsTargetLauncher implements TargetLauncher {
         return Paths.get(vars.appendTail(result).toString()).toAbsolutePath().toString();
     }
 
-    /** Encode one literal argument using the Windows C runtime backslash rules. */
-    static String quote(String argument) {
-        StringBuilder text = new StringBuilder("\"");
-        int slashes = 0;
-        for (char c : argument.toCharArray()) {
-            if (c == '\\') {
-                slashes++;
-                continue;
-            }
-            if (c == '"') slashes = slashes * 2 + 1;
-            while (slashes-- > 0) text.append('\\');
-            slashes = 0;
-            text.append(c);
-        }
-        for (int i = 0; i < 2 * slashes; i++) text.append('\\');
-        return text.append('"').toString();
-    }
-
     private static IOException failure(int code) {
         switch (code) {
             case 2: return new IOException("File not found.");
@@ -154,9 +137,7 @@ public final class WindowsTargetLauncher implements TargetLauncher {
         if (target instanceof ApplicationTarget) {
             ApplicationTarget app = (ApplicationTarget) target;
             String exe = resolve(app.value);
-            StringBuilder line = new StringBuilder(quote(exe));
-            for (String argument : app.arguments) line.append(' ').append(quote(argument));
-            handle = start(exe, line.toString(), app.workingDirectory == null || app.workingDirectory.isEmpty()
+            handle = start(exe, WindowsCommandLine.format(exe, app.arguments), app.workingDirectory == null || app.workingDirectory.isEmpty()
                     ? null : resolve(app.workingDirectory));
         } else {
             if (!(target instanceof PathTarget || target instanceof WebTarget)) throw new IOException("Unsupported target.");

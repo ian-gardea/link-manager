@@ -7,6 +7,13 @@ import java.util.Objects;
 public abstract class LinkTarget {
     public enum Kind { PATH, WEB, APP, CMD }
 
+    /** Suggest a kind for new input only. Shell commands require explicit selection. */
+    public static Kind infer(String value) {
+        String lower = value.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("https://") || lower.startsWith("http://")) return Kind.WEB;
+        return lower.endsWith(".exe") ? Kind.APP : Kind.PATH;
+    }
+
     public final Kind kind;
     public final String value;
 

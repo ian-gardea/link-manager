@@ -224,10 +224,10 @@ public final class SessionEditCommands {
                 old -> old.revised(SessionValidator.name(name), old.target));
     }
 
-    /** Replaces all target fields, including APP arguments and the optional working directory. */
-    public void updateLinkTarget(Section section, Link link, LinkTarget target) {
-        updateLink(section, link, "Target updated for link " + link.name, old -> SessionValidator.validate(
-                old.revised(old.name, target)));
+    /** Save the name and complete target together in one history entry. */
+    public void editLink(Section section, Link link, String name, LinkTarget target) {
+        updateLink(section, link, "Edited link " + link.name, old -> SessionValidator.validate(
+                old.revised(name, target)));
     }
 
     /** Removes a selection spanning multiple sections in one revision. */
