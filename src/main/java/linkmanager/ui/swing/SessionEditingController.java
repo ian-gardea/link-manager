@@ -108,14 +108,29 @@ final class SessionEditingController {
         applyTarget(WindowsCommandLine.inferTarget(value, old instanceof ApplicationTarget ? (ApplicationTarget) old : null));
     }
 
-    void editType(LinkTarget.Kind kind) {
-        LinkTarget old = row.link.target;
-        if (before != editor.revision() || kind == old.kind) return;
-        if (kind == LinkTarget.Kind.APP && old.kind == LinkTarget.Kind.CMD) {
-            applyTarget(WindowsCommandLine.parse(old.value, null));
-        } else {
-            applyTarget(LinkTarget.of(kind.name(), old.value, Collections.emptyList(), null));
+    /** Prepare exactly the conversions that can be saved without editing the target. */
+    static List<LinkTarget> availableTargets(LinkTarget old) {
+        List<LinkTarget> choices = new ArrayList<>();
+        for (LinkTarget.Kind kind : LinkTarget.Kind.values()) {
+            if (kind == old.kind) {
+                choices.add(old);
+                continue;
+            }
+            try {
+                LinkTarget candidate = kind == LinkTarget.Kind.APP && old.kind == LinkTarget.Kind.CMD
+                        ? WindowsCommandLine.parse(old.value, null)
+                        : LinkTarget.of(kind.name(), old.value, Collections.emptyList(), null);
+                SessionValidator.validateTarget(candidate);
+                choices.add(candidate);
+            } catch (IllegalArgumentException invalid) {
+                // This conversion requires changing the value in Edit Link first.
+            }
         }
+        return choices;
+    }
+
+    void editType(LinkTarget candidate) {
+        if (before == editor.revision() && candidate.kind != row.link.target.kind) applyTarget(candidate);
     }
 
     private void applyTarget(LinkTarget changed) {

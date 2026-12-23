@@ -261,10 +261,10 @@ $primary.Id
 
 ### K03 Staged Ctrl+A and reset
 
-1. Click Echo and press Ctrl+A. Press Ctrl+A again. Click Beta and press Ctrl+A. Repeat using Edit and popup Select All.
+1. Click Echo and press Ctrl+A. Press Ctrl+A again. Click Beta and press Ctrl+A. In both Edit and the list popup, check Select Links in Section and Select All separately.
 2. From a new first-stage selection, separately try clicking Mike, switching away and back, moving focus away and back, and invoking a canceled Add Link. Press Ctrl+A after each. Re-establish the starting selection before each variant.
 
-**Pass:** First stage selects five Alpha links only. Second consecutive invocation selects four headers only. Header-first selects all headers immediately. After reset, the next invocation starts with the current link’s section, never a stale section. Selection creates no history.
+**Pass** Ctrl+A selects the current header and its links, then every row. After reset it starts with the current section. Select Links in Section selects just its links. Select All selects every header and link immediately. Selection creates no history.
 
 ### K04 Shortcut routing and text safety
 

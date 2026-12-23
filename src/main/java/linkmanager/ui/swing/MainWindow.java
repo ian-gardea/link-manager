@@ -118,7 +118,8 @@ public final class MainWindow extends JFrame {
             consecutive = false;
             refreshEditMenu();
         });
-        tabs.addMouseListener(new InlineRenameEditor(tabs, () -> editor));
+        new InlineRenameEditor(tabs, () -> editor).install(tabs);
+        bindDelete(tabs);
         tabs.addFocusListener(new java.awt.event.FocusAdapter() {
             @Override public void focusGained(java.awt.event.FocusEvent event) { refreshEditMenu(); }
         });
@@ -288,23 +289,24 @@ public final class MainWindow extends JFrame {
                     SessionRow row = getModel().getElementAt(hit);
                     if (row.link != null) return false;
                     requestFocusInWindow();
-                    selectRange(row, false, true);
+                    selectRange(row, Range.SECTION, true);
                     return true;
                 }
             };
             links.setTransferHandler(new SessionTransferHandler(links, editor, index,
                     this::notifyUser));
-            links.addMouseListener(new InlineRenameEditor(tabs, () -> editor));
+            new InlineRenameEditor(tabs, () -> editor).install(links);
             links.addFocusListener(new java.awt.event.FocusAdapter() {
                 @Override public void focusLost(java.awt.event.FocusEvent event) { consecutive = false; }
                 @Override public void focusGained(java.awt.event.FocusEvent event) { refreshEditMenu(); }
             });
-            bind(links, "ctrl A", "Select All");
+            bind(links, "ctrl A", "Expand Selection");
             bind(links, "S", "Add Section");
             bind(links, "ctrl G", "Add Section");
             bind(links, "ctrl L", "Add Link");
             bind(links, "R", "Run Selected Links");
-            bind(links, "DELETE", "Delete Selected Links");
+            bindDelete(links);
+            bind(links, "shift DELETE", "Delete Section and Merge");
             links.setDropMode(DropMode.INSERT);
             links.setDragEnabled(true);
             links.addMouseListener(new java.awt.event.MouseAdapter() {
@@ -314,7 +316,7 @@ public final class MainWindow extends JFrame {
                     int hit = links.locationToIndex(event.getPoint());
                     if (hit < 0 || !links.getCellBounds(hit, hit).contains(event.getPoint())) return;
                     SessionRow row = links.getModel().getElementAt(hit);
-                    if (row.link == null) selectRange(row, false, false);
+                    if (row.link == null) selectRange(row, Range.SECTION, false);
                 }
             });
             links.addListSelectionListener(event -> {
@@ -563,6 +565,28 @@ public final class MainWindow extends JFrame {
         busy = false;
     }
 
+    private void bindDelete(javax.swing.JComponent component) {
+        component.getInputMap().put(KeyStroke.getKeyStroke("DELETE"), "deleteSelection");
+        component.getActionMap().put("deleteSelection", new javax.swing.AbstractAction() {
+            @Override public void actionPerformed(java.awt.event.ActionEvent event) {
+                int index = tabs.getSelectedIndex();
+                if (switching || index < 0 || !component.isEnabled()) return;
+                if (component == tabs) {
+                    resetSelectionCycle();
+                    new SessionEditingController(tabs, editor, editor.tabs().get(index), null,
+                            java.util.Collections.emptyList()).run("Delete Tab");
+                    return;
+                }
+                JList<SessionRow> list = listAt(index);
+                int lead = list.getLeadSelectionIndex();
+                if (component != list || list.isSelectionEmpty()) return;
+                if (!list.isSelectedIndex(lead)) lead = list.getSelectedIndex();
+                menus.invokeList(list.getModel().getElementAt(lead).link == null
+                        ? "Delete Section and Links" : "Delete Selected Links");
+            }
+        });
+    }
+
     private void bind(JList<?> list, String key, String label) {
         list.getInputMap().put(KeyStroke.getKeyStroke(key), label);
         list.getActionMap().put(label, new javax.swing.AbstractAction() {
@@ -572,23 +596,32 @@ public final class MainWindow extends JFrame {
         });
     }
 
-    /** Only consecutive Select All commands expand the selection to the whole tab. */
-    void selectAll(SessionRow row) {
-        selectRange(row, consecutive, false);
+    enum Range { LINKS, SECTION, TAB }
+
+    /** Ctrl+A retains its two stages independently of the explicit menu commands. */
+    void expandSelection(SessionRow row) {
+        selectRange(row, consecutive ? Range.TAB : Range.SECTION, false);
         consecutive = true;
     }
 
-    private void selectRange(SessionRow row, boolean wholeTab, boolean toggle) {
+    void selectRange(SessionRow row, Range range, boolean toggle) {
         JList<SessionRow> list = linkLists.get(tabs.getSelectedIndex());
         javax.swing.ListModel<SessionRow> rows = list.getModel();
         int lead = 0;
-        while (lead < rows.getSize() && rows.getElementAt(lead) != row) lead++;
+        if (row != null) {
+            while (lead < rows.getSize() && rows.getElementAt(lead) != row) lead++;
+        }
         if (lead == rows.getSize()) return;
         int first = 0, last = rows.getSize() - 1;
-        if (!wholeTab) {
+        if (range != Range.TAB) {
             first = last = lead;
             while (first > 0 && rows.getElementAt(first - 1).section == row.section) first--;
             while (last + 1 < rows.getSize() && rows.getElementAt(last + 1).section == row.section) last++;
+            if (range == Range.LINKS) {
+                first++;
+                if (first > last) return;
+                lead = Math.max(first, lead);
+            }
         }
         // Explicit groups include headers. Keep ordinary Ctrl/Shift selection filtering intact.
         consecutive = false;

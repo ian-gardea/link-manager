@@ -142,7 +142,7 @@ public final class EditingCheck {
         return null;
     }
 
-    private static void targetDrafts(MainWindow frame, Link original) {
+    private static void targetChoices(MainWindow frame, Link original) {
         String initialType = original == null ? "PATH" : original.target.kind.name();
         String path = "C:\\Program Files\\Example\\Example.txt";
         String initialValue = original == null ? path : original.target.value;
@@ -157,36 +157,33 @@ public final class EditingCheck {
                     assert name.isEditable() && name.getText().equals(original == null ? "" : original.name);
                     assert initialType.equals(type.getSelectedItem());
                     assert value.getText().equals(initialValue);
-                    if (original == null) {
-                        value.setText("ping example.org");
-                        assert "PATH".equals(type.getSelectedItem());
-                        value.setText("HTTPS://example.org/tool.exe");
-                        assert "WEB".equals(type.getSelectedItem());
-                        value.setText("tool.EXE");
-                        assert "APP".equals(type.getSelectedItem());
-                        type.setSelectedItem("PATH");
-                        assert value.getText().equals("tool.EXE");
-                        value.setText("another.exe");
-                        assert "PATH".equals(type.getSelectedItem());
-                        checked[0] = true;
-                        return;
+                    assert type.getItemCount() == ("WEB".equals(initialType) ? 2 : 3);
+                    if ("CMD".equals(initialType)) {
+                        value.insert("new ", 5);
+                        assert "CMD".equals(type.getSelectedItem());
                     }
+                    value.setText("HTTPS://example.org/tool.exe");
+                    assert "WEB".equals(type.getSelectedItem());
+                    assert type.getItemCount() == 2 && "CMD".equals(type.getItemAt(1));
                     type.setSelectedItem("PATH");
-                    assert value.getText().equals("PATH".equals(initialType) ? initialValue : path);
-                    type.setSelectedItem("WEB");
-                    assert value.getText().equals("WEB".equals(initialType) ? initialValue : "https://www.google.com");
-                    type.setSelectedItem("APP");
-                    assert value.getText().equals("C:\\Program Files\\Example\\Example.exe");
-                    value.setText("custom.exe");
-                    type.setSelectedItem("CMD");
-                    assert value.getText().equals("ping www.google.com");
+                    assert "WEB".equals(type.getSelectedItem());
+                    value.setText("tool.EXE");
+                    assert "APP".equals(type.getSelectedItem());
+                    assert type.getItemCount() == 3 && "PATH".equals(type.getItemAt(0));
+                    type.setSelectedItem("PATH");
+                    assert value.getText().equals("tool.EXE");
+                    value.setText("another.exe");
+                    assert "PATH".equals(type.getSelectedItem());
+                    value.setText("https://example.org/");
+                    assert "WEB".equals(type.getSelectedItem()) && type.getItemCount() == 2;
                     value.setText("");
-                    type.setSelectedItem("APP");
-                    assert value.getText().equals("custom.exe");
+                    assert type.getItemCount() == 4;
                     type.setSelectedItem("CMD");
-                    assert value.getText().isEmpty();
-                    type.setSelectedItem(initialType);
-                    assert value.getText().equals(initialValue);
+                    value.setText(PASTED);
+                    assert type.getItemCount() == 2 && "CMD".equals(type.getSelectedItem());
+                    type.setSelectedItem("APP");
+                    assert value.getText().equals(EXPECTED.value);
+                    assert child(dialog, JList.class).getModel().getSize() == EXPECTED.arguments.size();
                     checked[0] = true;
                 } finally {
                     dialog.dispose();
@@ -256,10 +253,11 @@ public final class EditingCheck {
         assert dropped.size() == 4 && dropped.get(0).target.equals(EXPECTED);
         assert dropped.get(1).target.kind == LinkTarget.Kind.WEB;
         assert dropped.get(2).target.equals(EXPECTED) && dropped.get(3).target.kind == LinkTarget.Kind.PATH;
-        targetDrafts(frame, null);
-        targetDrafts(frame, new Link("6", "Tool", "PATH", "C:\\tool.exe", Collections.emptyList(), null));
-        targetDrafts(frame, new Link("4", "File", "PATH", "C:\\custom.txt", Collections.emptyList(), null));
-        targetDrafts(frame, new Link("5", "Example", "WEB", "https://example.org/link-5", Collections.emptyList(), null));
+        targetChoices(frame, null);
+        targetChoices(frame, new Link("7", "Command", "CMD", "echo hello", Collections.emptyList(), null));
+        targetChoices(frame, new Link("6", "Tool", "PATH", "C:\\tool.exe", Collections.emptyList(), null));
+        targetChoices(frame, new Link("4", "File", "PATH", "C:\\custom.txt", Collections.emptyList(), null));
+        targetChoices(frame, new Link("5", "Example", "WEB", "https://example.org/link-5", Collections.emptyList(), null));
         JTabbedPane tabs = (JTabbedPane) ((JSplitPane) frame.getContentPane()).getTopComponent();
         JList<?> list = (JList<?>) ((JScrollPane) tabs.getSelectedComponent()).getViewport().getView();
         list.setSelectedIndices(new int[]{1,2});
@@ -356,7 +354,8 @@ public final class EditingCheck {
                         0, typeX, cell.y + 2, 1, false, MouseEvent.BUTTON1));
             }
             JPopupMenu types = (JPopupMenu) MenuSelectionManager.defaultManager().getSelectedPath()[0];
-            assert find(types, "PATH").isSelected() && types.getComponentCount() == 4;
+            assert find(types, "PATH").isSelected() && types.getComponentCount() == 3;
+            assert find(types, "WEB") == null && find(types, "CMD") != null;
             types.setVisible(false);
             find(types, "APP").doClick(0);
             SessionRow appRow = frame.listAt(0).getModel().getElementAt(1);
@@ -400,6 +399,17 @@ public final class EditingCheck {
                 Link changed = editor.tabs().get(0).sections.get(0).links.get(0);
                 assert changed.target.kind.name().equals(kinds[i]) && changed.target.value.equals(targets[i]);
                 assert changed.name.equals(first.link.name) && changed.entryKey.equals(first.link.entryKey);
+                if (changed.target.kind == LinkTarget.Kind.WEB) {
+                    list.setSelectedIndex(1);
+                    for (int click = 0; click < 2; click++) {
+                        listener.mouseClicked(new MouseEvent(list, MouseEvent.MOUSE_CLICKED,
+                                12000 + click * 800, 0, typeX, cell.y + 2, 1, false, MouseEvent.BUTTON1));
+                    }
+                    JPopupMenu webTypes = (JPopupMenu) MenuSelectionManager.defaultManager().getSelectedPath()[0];
+                    assert find(webTypes, "WEB").isSelected() && find(webTypes, "CMD") != null;
+                    assert find(webTypes, "PATH") == null && find(webTypes, "APP") == null;
+                    webTypes.setVisible(false);
+                }
                 editor.undo();
                 assert !editor.hasPendingChanges();
             }
@@ -466,6 +476,48 @@ public final class EditingCheck {
         tabName.postActionEvent();
         assert editor.tabs().get(0).name.equals("Inline tab");
         editor.undo();
+        Tab beforeF2 = editor.tabs().get(0);
+        for (int item = 0; item < 3; item++) {
+            JComponent component = item == 2 ? tabs : list;
+            if (item == 0) {
+                list.setSelectedIndex(0);
+                list.dispatchEvent(new MouseEvent(list, MouseEvent.MOUSE_CLICKED, 40000,
+                        0, 4, 3, 1, false, MouseEvent.BUTTON1));
+                assert list.getSelectedIndices().length == section.links.size() + 1;
+            } else if (item == 1) {
+                list.setSelectedIndex(1);
+            }
+            String expectedName = item == 0 ? section.name : item == 1 ? first.link.name : beforeF2.name;
+            boolean linkSelected = item == 1;
+            boolean[] opened = {false};
+            SwingUtilities.invokeLater(() -> {
+                for (java.awt.Window window : frame.getOwnedWindows()) {
+                    if (!(window instanceof JDialog) || !window.isShowing()) continue;
+                    JDialog dialog = (JDialog) window;
+                    try {
+                        opened[0] = expectedName.equals(child(dialog, JTextField.class).getText())
+                                && linkSelected == "Edit Link".equals(dialog.getTitle());
+                    } finally {
+                        dialog.dispose();
+                    }
+                }
+            });
+            Action enter = component.getActionMap().get(component.getInputMap().get(KeyStroke.getKeyStroke("ENTER")));
+            enter.actionPerformed(new java.awt.event.ActionEvent(component, 0, "ENTER"));
+            assert opened[0] && editor.tabs().get(0).equals(beforeF2);
+            Action action = component.getActionMap().get(component.getInputMap().get(KeyStroke.getKeyStroke("F2")));
+            assert action != null;
+            action.actionPerformed(new java.awt.event.ActionEvent(component, 0, "F2"));
+            JTextField field = (JTextField) frame.getLayeredPane().getComponentsInLayer(JLayeredPane.POPUP_LAYER)[0];
+            assert field.getSelectedText().equals(expectedName);
+            field.setText("F2 rename");
+            field.postActionEvent();
+            Tab changed = editor.tabs().get(0);
+            Section changedSection = changed.sections.get(0);
+            assert "F2 rename".equals(item == 0 ? changedSection.name : item == 1 ? changedSection.links.get(0).name : changed.name);
+            editor.undo();
+            assert editor.tabs().get(0).equals(beforeF2);
+        }
         JMenu edit = frame.getJMenuBar().getMenu(1);
         find(edit.getPopupMenu(),"Add Tab").doClick(0);
         assert tabs.getTabCount() == 21 && tabs.getSelectedIndex() == 1;
@@ -483,7 +535,66 @@ public final class EditingCheck {
         find(edit.getPopupMenu(), "Undo" + description).doClick(0);
         tabs.setSelectedIndex(0);
         assert !editor.hasPendingChanges();
+        deleteShortcut(frame, editor, tabs);
         System.out.println("Swing commands passed");
+    }
+
+    private static void deleteShortcut(MainWindow frame, SessionEditor editor, JTabbedPane tabs) {
+        List<Tab> original = editor.tabs();
+        List<Section> sections = original.get(0).sections;
+        JList<SessionRow> list = frame.listAt(0);
+        list.setSelectedIndex(0);
+        list.dispatchEvent(new MouseEvent(list, MouseEvent.MOUSE_CLICKED, 50000,
+                0, 4, 3, 1, false, MouseEvent.BUTTON1));
+        assert list.getSelectedIndices().length == sections.get(0).links.size() + 1;
+        pressDelete(frame, list, "Delete Section and Links", JOptionPane.CANCEL_OPTION);
+        assert editor.tabs().equals(original) && list.isSelectedIndex(0);
+        pressDelete(frame, list, "Delete Section and Links", JOptionPane.OK_OPTION);
+        assert editor.tabs().get(0).sections.equals(sections.subList(1, sections.size()));
+        editor.undo();
+        assert editor.tabs().equals(original);
+
+        list.setSelectedIndex(sections.get(0).links.size() + 1);
+        pressDelete(frame, list, "shift DELETE", "Delete Section and Merge", JOptionPane.CANCEL_OPTION);
+        assert editor.tabs().equals(original) && list.getSelectedValue().section == sections.get(1);
+        pressDelete(frame, list, "shift DELETE", "Delete Section and Merge", JOptionPane.OK_OPTION);
+        List<Section> merged = editor.tabs().get(0).sections;
+        assert merged.size() == sections.size() - 1;
+        List<Link> retained = new ArrayList<>(sections.get(0).links);
+        retained.addAll(sections.get(1).links);
+        assert merged.get(0).links.equals(retained);
+        editor.undo();
+        assert editor.tabs().equals(original);
+
+        list.setSelectedIndex(1);
+        pressDelete(frame, list, "Delete 1 selected link", JOptionPane.OK_OPTION);
+        assert editor.tabs().get(0).sections.get(0).links.size() == sections.get(0).links.size() - 1;
+        editor.undo();
+        pressDelete(frame, tabs, "Delete this tab", JOptionPane.CANCEL_OPTION);
+        assert editor.tabs().equals(original);
+        pressDelete(frame, tabs, "Delete this tab", JOptionPane.OK_OPTION);
+        assert editor.tabs().equals(original.subList(1, original.size()));
+        editor.undo();
+        assert editor.tabs().equals(original) && !editor.hasPendingChanges();
+    }
+
+    private static void pressDelete(MainWindow frame, JComponent component, String prompt, int response) {
+        pressDelete(frame, component, "DELETE", prompt, response);
+    }
+
+    private static void pressDelete(MainWindow frame, JComponent component, String shortcut, String prompt, int response) {
+        boolean[] confirmed = {false};
+        SwingUtilities.invokeLater(() -> {
+            for (java.awt.Window window : frame.getOwnedWindows()) {
+                if (!(window instanceof JDialog) || !window.isShowing()) continue;
+                JOptionPane pane = child(window, JOptionPane.class);
+                confirmed[0] = pane.getMessage().toString().startsWith(prompt);
+                pane.setValue(response);
+            }
+        });
+        Object key = component.getInputMap().get(KeyStroke.getKeyStroke(shortcut));
+        component.getActionMap().get(key).actionPerformed(new java.awt.event.ActionEvent(component, 0, shortcut));
+        assert confirmed[0];
     }
 
     private static void ctrlClickRow(JList<?> list, int index) {
@@ -503,6 +614,7 @@ public final class EditingCheck {
     /** Include synchronous Swing refresh and painting, excluding human confirmation time. */
     private static void trial(MainWindow frame, SessionEditor e) {
         JTabbedPane tabs = (JTabbedPane) ((JSplitPane) frame.getContentPane()).getTopComponent();
+        tabs.setSelectedIndex(0);
         JList<SessionRow> active = frame.listAt(0);
         active.setSelectedIndex(0);
         JPopupMenu edit = frame.getJMenuBar().getMenu(1).getPopupMenu();
@@ -570,6 +682,27 @@ public final class EditingCheck {
         tabs.paintImmediately(tabs.getBounds());
         long change = elapsed(start);
         JList<?> list = (JList<?>) ((JScrollPane) tabs.getSelectedComponent()).getViewport().getView();
+        list.clearSelection();
+        find(edit, "Select All").doClick(0);
+        assert list.getSelectedIndices().length == list.getModel().getSize();
+        list.setSelectedIndex(52);
+        find(edit, "Select Links in Section").doClick(0);
+        assert list.getSelectedIndices().length == 50 && list.getMinSelectionIndex() == 52;
+        assert list.getMaxSelectionIndex() == 101;
+        find(edit, "Select All").doClick(0);
+        assert list.getSelectedIndices().length == list.getModel().getSize();
+        SessionMenuBuilder selectionMenus = new SessionMenuBuilder(frame, tabs);
+        for (int hit : new int[]{0, 52}) {
+            MouseEvent click = new MouseEvent(list, MouseEvent.MOUSE_RELEASED, 1000, 0,
+                    4, list.getCellBounds(hit, hit).y + 2, 1, true, MouseEvent.BUTTON3);
+            JPopupMenu popup = selectionMenus.createListMenu(click, frame.listAt(1), e.tabs().get(1), true);
+            find(popup, "Select Links in Section").doClick(0);
+            assert list.getMinSelectionIndex() == (hit == 0 ? 1 : 52);
+            assert list.getSelectedIndices().length == 50;
+            find(popup, "Select All").doClick(0);
+            assert list.getSelectedIndices().length == list.getModel().getSize();
+        }
+        assert before == e.revision();
         list.setSelectedIndex(1);
         javax.swing.Action select = list.getActionMap().get(list.getInputMap().get(KeyStroke.getKeyStroke("ctrl A")));
         select.actionPerformed(null);

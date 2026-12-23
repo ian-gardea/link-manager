@@ -2,6 +2,7 @@ package linkmanager.application.session;
 
 import linkmanager.model.Link;
 import linkmanager.model.target.ApplicationTarget;
+import linkmanager.model.target.LinkTarget;
 
 /** Validates user input without accessing link targets. */
 public final class SessionValidator {
@@ -27,8 +28,13 @@ public final class SessionValidator {
     /** Check syntax only, without resolving or probing the destination. */
     public static Link validate(Link link) {
         name(link.name);
-        String target = name(link.target.value);
-        switch (link.target.kind) {
+        validateTarget(link.target);
+        return link;
+    }
+
+    public static void validateTarget(LinkTarget value) {
+        String target = name(value.value);
+        switch (value.kind) {
             case WEB:
                 java.net.URI uri = java.net.URI.create(target);
                 if (uri.getHost() == null || !("http".equalsIgnoreCase(uri.getScheme())
@@ -37,7 +43,7 @@ public final class SessionValidator {
                 }
                 break;
             case APP:
-                ApplicationTarget app = (ApplicationTarget) link.target;
+                ApplicationTarget app = (ApplicationTarget) value;
                 app.arguments.forEach(SessionValidator::literal);
                 if (app.workingDirectory != null) java.nio.file.Paths.get(name(app.workingDirectory));
                 java.nio.file.Paths.get(target);
@@ -46,6 +52,5 @@ public final class SessionValidator {
             case CMD: break;
             default: throw new IllegalArgumentException("Unknown target type.");
         }
-        return link;
     }
 }

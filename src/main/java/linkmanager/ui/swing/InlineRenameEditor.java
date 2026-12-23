@@ -22,6 +22,50 @@ final class InlineRenameEditor extends MouseAdapter {
         this.source = source;
     }
 
+    void install(JComponent component) {
+        component.addMouseListener(this);
+        component.getInputMap().put(KeyStroke.getKeyStroke("F2"), "renameInline");
+        component.getActionMap().put("renameInline", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent event) {
+                editSelected(component, true);
+            }
+        });
+        component.getInputMap().put(KeyStroke.getKeyStroke("ENTER"), "editSelected");
+        component.getActionMap().put("editSelected", new AbstractAction() {
+            @Override public void actionPerformed(ActionEvent event) {
+                editSelected(component, false);
+            }
+        });
+    }
+
+    private void editSelected(JComponent component, boolean inline) {
+        int index = tabs.getSelectedIndex();
+        if (index < 0 || !component.isEnabled() || !tabs.isEnabled()) return;
+        previous = null;
+        SessionEditor editor = source.get();
+        Tab tab = editor.tabs().get(index);
+        SessionRow row = null;
+        Rectangle bounds = tabs.getBoundsAt(index);
+        if (component != tabs) {
+            JList<?> list = (JList<?>) component;
+            int lead = list.getLeadSelectionIndex();
+            if (lead < 0 || !list.isSelectedIndex(lead)) return;
+            row = (SessionRow) list.getModel().getElementAt(lead);
+            bounds = list.getCellBounds(lead, lead);
+            JScrollPane pane = (JScrollPane) tabs.getComponentAt(index);
+            LinkHeader header = (LinkHeader) pane.getColumnHeader().getView();
+            bounds.width = Math.min(header.name.getWidth(), list.getVisibleRect().width);
+            list.scrollRectToVisible(bounds);
+        }
+        if (inline) begin(component, editor, tab, row, bounds, 0);
+        else openDialog(editor, tab, row);
+    }
+
+    private void openDialog(SessionEditor editor, Tab tab, SessionRow row) {
+        String command = row == null ? "Rename Tab" : row.link == null ? "Rename Section" : "Edit Link";
+        new SessionEditingController(tabs, editor, tab, row, Collections.emptyList()).run(command);
+    }
+
     @Override public void mouseClicked(MouseEvent e) {
         if (!SwingUtilities.isLeftMouseButton(e) || e.isControlDown() || e.isShiftDown()) return;
         SessionEditor editor = source.get();
@@ -29,11 +73,11 @@ final class InlineRenameEditor extends MouseAdapter {
         Tab tab = editor.tabs().get(index);
         Rectangle bounds = tabs.getBoundsAt(index);
         SessionRow row = null;
-        String name = tab.name;
         boolean fast = e.getClickCount() == 2;
         int fieldIndex = 0;
         if (e.getSource() == tabs) {
             if (!bounds.contains(e.getPoint())) return;
+            tabs.requestFocusInWindow();
         } else {
             JList<?> list = (JList<?>) e.getSource();
             int i = list.locationToIndex(e.getPoint());
@@ -43,10 +87,8 @@ final class InlineRenameEditor extends MouseAdapter {
             if (!bounds.contains(e.getPoint())) return;
             Font font = list.getFont();
             if (row.link == null) {
-                name = row.section.name;
                 font = font.deriveFont(Font.BOLD);
             } else if (!fast) {
-                name = row.link.name;
                 JScrollPane pane = (JScrollPane) tabs.getComponentAt(index);
                 LinkHeader header = (LinkHeader) pane.getColumnHeader().getView();
                 int column = header.getColumnModel().getColumnIndexAtX(e.getX());
@@ -56,13 +98,13 @@ final class InlineRenameEditor extends MouseAdapter {
                 bounds.x = cell.x;
                 bounds.width = cell.width;
             }
+            String name = row.link == null ? row.section.name : row.link.name;
             if (fieldIndex == 0 && (!fast || row.link == null)
                     && e.getX() > list.getFontMetrics(font).stringWidth(name) + 8) return;
         }
         if (fast) {
             previous = null;
-            String command = row == null ? "Rename Tab" : row.link == null ? "Rename Section" : "Edit Link";
-            new SessionEditingController(tabs, editor, tab, row, Collections.emptyList()).run(command);
+            openDialog(editor, tab, row);
             return;
         }
         Object item = row == null ? tab : row.item();
@@ -72,26 +114,27 @@ final class InlineRenameEditor extends MouseAdapter {
         previousColumn = fieldIndex;
         previous = start ? null : item;
         time = e.getWhen();
-        if (!start) return;
+        if (start) begin(e.getComponent(), editor, tab, row, bounds, fieldIndex);
+    }
+
+    private void begin(Component component, SessionEditor editor, Tab tab, SessionRow row,
+            Rectangle bounds, int fieldIndex) {
         SessionEditingController controller = new SessionEditingController(tabs, editor, tab, row, Collections.emptyList());
         if (fieldIndex == 1) {
             JPopupMenu choices = new JPopupMenu();
-            for (LinkTarget.Kind kind : LinkTarget.Kind.values()) {
-                JRadioButtonMenuItem choice = new JRadioButtonMenuItem(kind.name(), kind == row.link.target.kind);
+            for (LinkTarget candidate : SessionEditingController.availableTargets(row.link.target)) {
+                JRadioButtonMenuItem choice = new JRadioButtonMenuItem(candidate.kind.name(),
+                        candidate.kind == row.link.target.kind);
                 choice.addActionListener(event -> {
-                    if (source.get() != editor) return;
-                    try {
-                        controller.editType(kind);
-                    } catch (IllegalArgumentException invalid) {
-                        JOptionPane.showMessageDialog(tabs, invalid.getMessage(), "Change link type", JOptionPane.ERROR_MESSAGE);
-                    }
+                    if (source.get() == editor) controller.editType(candidate);
                 });
                 choices.add(choice);
             }
-            choices.show(e.getComponent(), bounds.x, bounds.y + bounds.height);
+            choices.show(component, bounds.x, bounds.y + bounds.height);
             return;
         }
         boolean editTarget = fieldIndex == 2;
+        String name = row == null ? tab.name : row.link == null ? row.section.name : row.link.name;
         String value = editTarget ? row.targetText : name;
         if (editTarget && (value.contains("\n") || value.contains("\r"))) {
             controller.run("Edit Link");
@@ -99,7 +142,7 @@ final class InlineRenameEditor extends MouseAdapter {
         }
         JTextField field = new JTextField(value);
         JLayeredPane layer = tabs.getRootPane().getLayeredPane();
-        Rectangle rect = SwingUtilities.convertRectangle(e.getComponent(), bounds, layer);
+        Rectangle rect = SwingUtilities.convertRectangle(component, bounds, layer);
         rect.width = Math.min(layer.getWidth() - rect.x, Math.max(130, rect.width));
         rect.height = Math.max(rect.height, field.getPreferredSize().height);
         field.setBounds(rect);
@@ -112,7 +155,7 @@ final class InlineRenameEditor extends MouseAdapter {
         });
         field.registerKeyboardAction(event -> {
             close.run();
-            e.getComponent().requestFocusInWindow();
+            component.requestFocusInWindow();
         }, KeyStroke.getKeyStroke("ESCAPE"), JComponent.WHEN_FOCUSED);
         field.addActionListener(event -> {
             try {
@@ -121,7 +164,7 @@ final class InlineRenameEditor extends MouseAdapter {
                     else controller.rename(field.getText());
                 }
                 close.run();
-                e.getComponent().requestFocusInWindow();
+                component.requestFocusInWindow();
             } catch (IllegalArgumentException invalid) {
                 field.setToolTipText(invalid.getMessage());
                 field.setBorder(BorderFactory.createLineBorder(Color.RED));

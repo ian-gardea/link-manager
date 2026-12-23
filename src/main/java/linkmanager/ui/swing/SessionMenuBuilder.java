@@ -78,6 +78,8 @@ final class SessionMenuBuilder {
         edit.addSeparator();
         if (linkCount > 0) edit.add(runItem(links, linkCount));
         if (tabs.isFocusOwner()) {
+            edit.add(menuItem("Select All", null, tab, null, Collections.emptyList()));
+            edit.addSeparator();
             tabItems(edit.getPopupMenu(), tab);
             addCreationItems(edit.getPopupMenu(), tab, null, Collections.emptyList(), links);
             if (linkCount > 0) addLinkDelete(edit, tab, links);
@@ -164,7 +166,12 @@ final class SessionMenuBuilder {
             boolean hasOtherTab, JList<SessionRow> focusList) {
         boolean hasSelection = tab != null && row != null && !selection.isEmpty();
         if (hasSelection) {
-            menu.add(menuItem(new ListShortcutMenuItem("Select All", focusList), "ctrl A", tab, row, selection));
+            JMenuItem section = menuItem("Select Links in Section", null, tab, row, selection);
+            section.setEnabled(!row.section.links.isEmpty());
+            menu.add(section);
+        }
+        menu.add(menuItem("Select All", null, tab, row, selection));
+        if (hasSelection) {
             if (row.link == null) {
                 menu.add(menuItem("Rename Section", null, tab, row, Collections.singletonList(row)));
             } else {
@@ -218,8 +225,11 @@ final class SessionMenuBuilder {
         SessionEditor.Revision revision = origin.revision();
         item.addActionListener(event -> {
             if (window.isSwitching() || window.currentEditor() != origin || origin.revision() != revision) return;
-            if ("Select All".equals(item.getText())) window.selectAll(row);
-            else {
+            if ("Select All".equals(item.getText())) {
+                window.selectRange(row, MainWindow.Range.TAB, false);
+            } else if ("Select Links in Section".equals(item.getText())) {
+                window.selectRange(row, MainWindow.Range.LINKS, false);
+            } else {
                 window.resetSelectionCycle();
                 new SessionEditingController(tabs, origin, tab, row, selection).run(event.getActionCommand());
             }
@@ -254,6 +264,10 @@ final class SessionMenuBuilder {
         JList<SessionRow> list = window.listAt(index);
         int lead = list.getLeadSelectionIndex();
         if (!list.isSelectedIndex(lead)) lead = list.getSelectedIndex();
+        if ("Expand Selection".equals(label)) {
+            if (lead >= 0) window.expandSelection(list.getModel().getElementAt(lead));
+            return;
+        }
         boolean sectionDelete = "Delete Section and Links".equals(label) || "Delete Section and Merge".equals(label);
         if ("Delete Selected Links".equals(label) || sectionDelete) {
             lead = -1;

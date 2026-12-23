@@ -68,7 +68,7 @@
 - Every link belongs to a section. When a link is added or moved into a tab with no sections, create a default section and place the link in it.
 - **Move to Tab** lets the user choose another tab and a section within it. Choosing a section appends the link to that section before applying the destination tab's active sort. Choosing the tab name directly appends the link to the last section, creating the default section if needed.
 - A fast double-click on a section or tab name opens its rename dialog. A fast double-click anywhere on a link row opens Edit Link. Let users rename a link, section or tab inline with a slow double-click. The first click selects the item, and a second deliberate click on its name starts editing.
-- Slowly double-click Type to choose PATH, WEB, APP or CMD directly. Validate the current target before saving the choice. Show APP targets as a single Windows command line in the list, tooltip and inline editor. Preserve literal argument boundaries and the working directory when editing an application inline.
+- The inline Type menu, Add Link and Edit Link show the current type and only conversions that pass validation for the target. Refresh the dialog choices as the target changes. An empty target allows all four choices. Show APP targets as a single Windows command line in the list, tooltip and inline editor. Preserve literal argument boundaries and the working directory when editing an application inline.
 - When adding a link or dropping text, recognize a Windows executable path followed by arguments as APP. Populate the executable and ordered argument fields separately, including quoted and empty arguments. Treat each nonblank dropped line as one link. Keep CMD an explicit choice.
 - Slowly double-click Target to edit it inline. Enter applies the change and Escape cancels it. Infer WEB for HTTP(S), APP for executable paths ending in .exe and PATH otherwise. Keep CMD explicit. Preserve application settings for APP edits and confirm before removing them on a type change. Open Edit Link for multiline targets.
 
@@ -111,13 +111,20 @@ Display each shortcut next to its menu action. Link-list shortcuts apply when th
 | Open | File | `Ctrl+O` | Choose an existing session file, validate it, and apply the legacy conversion flow if needed. Remember the path of the successfully opened session as the startup default. |
 | Save | File | `Ctrl+S` | Follow the confirmation flow under **Saving and pending edits**. |
 | Undo | Edit | `Ctrl+Z` | Reverse the most recent edit. |
+| Rename inline | Link list or tab strip | `F2` | Rename the focused selected link or section, or the active tab when the tab strip has focus. Enter applies the name and Escape cancels. |
+| Edit selected item | Link list or tab strip | `Enter` | Open Edit Link or Rename Section for the focused selected row. Open Rename Tab when the tab strip has focus. |
 | Redo | Edit | `Ctrl+Y` | Reapply the most recently undone edit. |
 | Undo All | Edit | `Ctrl+R` | Restore the opening snapshot as described under **Undo**. |
 | Exit | File | `Alt+F4` | Close the application after resolving any pending edits. |
-| Select All | Edit and link-list context menu | `Ctrl+A` | Starting from a link or section header, select the header and all links in that section. A second consecutive invocation selects every row in the current tab, including all section headers. |
+| Select Links in Section | Edit and link-list context menu | | Select only the links in the focused or clicked section. Disable for an empty section. |
+| Select All | Edit and link-list context menu | | Select every section header and link on the current tab in one step. |
+| Expand selection | Link list | `Ctrl+A` | Select the current section header and its links. Press again to select every row on the tab. |
 | Add Section | Edit and link-list context menu | `S` | Add a section to the current tab. |
 | Run Selected Links | Edit and link-list context menu | `R` | Follow the **Batch launch** rules for selected links. |
 | Delete Selected Links | Edit and link-list context menu | `Delete` | Confirm before removing one or more selected links. Canceling preserves the links. |
+| Delete Section and Links | Section header | `Delete` | When a selected header has focus, confirm before removing the selected sections and all their links. |
+| Delete Section and Merge | Section header | `Shift+Delete` | Confirm before removing selected section headers and keeping their links. |
+| Delete Tab | Tab strip | `Delete` | Delete the active tab when the tab strip has focus. Confirm if it contains links. |
 
 - Show **Run** and **Delete** for selected links. Show **Delete Section** (including its links) and **Delete Section and Merge** (keeping its links) for selected headers. Use **Sections** for multiple headers. Mixed selections show both pairs. Each pair acts on its own row type and deletion requires confirmation.
 
