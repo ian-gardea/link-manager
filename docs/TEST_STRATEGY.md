@@ -57,6 +57,9 @@ FileMenuCheck invokes menu items on the EDT, checks accelerator assignments, dri
 
 ## Release qualification
 
+Use the [Phase 14 handoff](PHASE_14_HANDOFF.md) to identify the candidate,
+prioritize environments and record the result of each release gate.
+
 Test the actual portable ZIP as a standard user on clean systems without a separately installed Java runtime. Verify first run, Save, restart, legacy conversion and representative launches. With default startup and no local session, exercise Create, Import, and Cancel. Verify a blank local session and unchanged default setting after Create, and verify that successful import via the Windows file picker remembers the opened path across restart. Try an invalid or locked file and cancel the picker, checking that both return to the prompt with settings intact. Extract to a path with spaces and Unicode, inventory persistent files, and move the closed program directory to check local defaults and settings. Verify that quoted and unquoted custom startup paths containing spaces resolve to the same file, and that unmatched quotes produce a settings diagnostic. Repeat ownership and durability tests on representative local, removable, synced and network storage, including a second SMB client. Record revision, package checksum, exact runtime and dependency builds, OS and architecture, storage, fixture revision, timings and evidence by gate.
 
 Windows 11 is the initial environment. Windows 7 SP1, 8, 8.1 and 10 remain targets pending qualification. Prioritize x64 and assess x86 feasibility, recording native x86 results separately from WoW64. The public runtime and exact JNA and SQLite JDBC versions remain subject to qualification.

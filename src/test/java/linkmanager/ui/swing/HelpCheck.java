@@ -11,6 +11,12 @@ public final class HelpCheck {
         SwingUtilities.invokeAndWait(() -> {
             JFrame frame = new JFrame();
             try {
+                int[] sizes = {16, 24, 32, 48, 64, 128, 256};
+                assert ApplicationIcons.WINDOWS.size() == sizes.length;
+                for (int i = 0; i < sizes.length; i++) {
+                    Image image = ApplicationIcons.WINDOWS.get(i);
+                    assert image.getWidth(null) == sizes[i] && image.getHeight(null) == sizes[i];
+                }
                 HelpMenu help = new HelpMenu(frame);
                 assert help.getMnemonic() == KeyEvent.VK_H;
                 assert help.getItem(1) == null;
@@ -42,6 +48,15 @@ public final class HelpCheck {
                         JPanel panel = (JPanel) about.getContentPane().getComponent(0);
                         if (about.isModal() && !about.isResizable()) {
                             result.append(((JLabel) panel.getComponent(1)).getText());
+                        }
+                        JLabel title = (JLabel) panel.getComponent(0);
+                        if (title.getIcon() == null || title.getIcon().getIconWidth() != 32
+                                || !"Link Manager".equals(title.getText())
+                                || !"Developed by Ian Gardea".equals(((JLabel) panel.getComponent(2)).getText())
+                                || !((JLabel) panel.getComponent(3)).getText().matches("Copyright © [0-9]{4} Ian Gardea")
+                                || !"https://github.com/ian-gardea/link-manager".equals(
+                                        ((JButton) panel.getComponent(7)).getText())) {
+                            result.append(" invalid metadata");
                         }
                         SwingUtilities.invokeLater(() -> {
                             JDialog license = visibleChild(about);

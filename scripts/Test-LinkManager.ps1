@@ -10,7 +10,9 @@ param(
     [ValidateSet('Separate','Combined','Both')][string]$Layout = 'Separate',
     [string]$Repository = "$HOME\.m2\repository",
     [ValidateRange(1,3600)][int]$TimeoutSeconds = 240,
-    [switch]$Offline
+    [switch]$Offline,
+    # When building a release, package the same classes that the checks exercise.
+    [string]$PackageDirectory
 )
 $ErrorActionPreference = 'Stop'
 if (!$env:JAVA_HOME) { throw 'Set JAVA_HOME to the JDK directory.' }
@@ -19,10 +21,16 @@ $repo = Split-Path -Parent $PSScriptRoot
 Push-Location -LiteralPath $repo
 try {
     [xml]$pom = Get-Content -Raw -LiteralPath pom.xml
-    $output = Join-Path $repo ("target\checks-" + [guid]::NewGuid().ToString('N'))
+    $goal = 'test-compile'
+    if ($PackageDirectory) {
+        $output = (New-Item -ItemType Directory -Path $PackageDirectory).FullName
+        $goal = 'package'
+    } else {
+        $output = Join-Path $repo ("target\checks-" + [guid]::NewGuid().ToString('N'))
+    }
     $options = @("-Dlinkmanager.buildDirectory=$output", "-Dmaven.repo.local=$Repository")
     if ($Offline) { $options += '-o' }
-    & .\mvnw.cmd @options test-compile
+    & .\mvnw.cmd @options $goal
     if ($LASTEXITCODE) { throw 'Maven compilation failed.' }
     # Both current runtime dependencies are direct JARs with explicit versions.
     $jars = foreach ($dep in $pom.project.dependencies.dependency) {

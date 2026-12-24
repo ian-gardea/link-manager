@@ -4,7 +4,10 @@ import java.awt.*;
 import java.awt.event.KeyEvent;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.InputStreamReader;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.Properties;
 import java.util.Scanner;
 import javax.swing.*;
 
@@ -12,8 +15,7 @@ import javax.swing.*;
 final class HelpMenu extends JMenu {
     private static final long serialVersionUID = -5673151543843652940L;
 
-    private static final String PROJECT = "https://github.com/ian-gardea/link-manager";
-    private static final String VERSION = resource("/version.txt");
+    private static final Properties APP = metadata();
     private final JFrame owner;
     /** Keep a reference so repeated requests can bring the existing instructions window forward. */
     private JDialog instructions;
@@ -27,6 +29,17 @@ final class HelpMenu extends JMenu {
         guide.addActionListener(e -> showInstructions());
         addSeparator();
         add("About").addActionListener(e -> showAbout());
+    }
+
+    /** Missing build metadata must not prevent access to the offline guide. */
+    private static Properties metadata() {
+        Properties values = new Properties();
+        try (InputStream stream = HelpMenu.class.getResourceAsStream("/application.properties")) {
+            if (stream != null) values.load(new InputStreamReader(stream, StandardCharsets.UTF_8));
+        } catch (IOException | IllegalArgumentException failure) {
+            values.clear();
+        }
+        return values;
     }
 
     /** Read bundled UTF-8 text, keeping Help usable if a distribution is incomplete. */
@@ -100,20 +113,24 @@ final class HelpMenu extends JMenu {
     private void showAbout() {
         JPanel info = new JPanel(new GridLayout(0, 1, 0, 4));
         info.setBorder(BorderFactory.createEmptyBorder(12, 22, 4, 22));
-        JLabel title = new JLabel("Link Manager", SwingConstants.CENTER);
+        String name = APP.getProperty("name", "Link Manager");
+        String project = APP.getProperty("url", "");
+        JLabel title = new JLabel(name, ApplicationIcons.about(), SwingConstants.CENTER);
+        title.setIconTextGap(8);
         title.setFont(title.getFont().deriveFont(Font.BOLD, title.getFont().getSize2D() + 5));
         info.add(title);
-        info.add(new JLabel("Version " + VERSION, SwingConstants.CENTER));
-        info.add(new JLabel("Developed by Ian Gardea", SwingConstants.CENTER));
-        info.add(new JLabel("Copyright © 2026 Ian Gardea", SwingConstants.CENTER));
+        info.add(new JLabel("Version " + APP.getProperty("version", "Unavailable"), SwingConstants.CENTER));
+        info.add(new JLabel("Developed by " + APP.getProperty("author", "Unavailable"), SwingConstants.CENTER));
+        info.add(new JLabel(APP.getProperty("copyright", ""), SwingConstants.CENTER));
         info.add(new JLabel("Requires Windows 7 or later and Java 8 or later", SwingConstants.CENTER));
         info.add(new JLabel("Running Java " + System.getProperty("java.version") + " ("
                 + System.getProperty("os.arch") + ")", SwingConstants.CENTER));
         JButton license = new JButton("View GNU General Public License v3.0");
-        JButton github = new JButton(PROJECT);
+        JButton github = new JButton(project);
+        github.setEnabled(!project.isEmpty());
         info.add(license);
         info.add(github);
-        JDialog about = dialog(owner, "About Link Manager", true, info);
+        JDialog about = dialog(owner, "About " + name, true, info);
         about.setResizable(false);
         license.addActionListener(e -> {
             JTextArea text = new JTextArea(resource("/LICENSE"), 24, 72);
@@ -125,9 +142,9 @@ final class HelpMenu extends JMenu {
         });
         github.addActionListener(e -> {
             try {
-                Desktop.getDesktop().browse(URI.create(PROJECT));
+                Desktop.getDesktop().browse(URI.create(project));
             } catch (IOException | UnsupportedOperationException | SecurityException failure) {
-                JOptionPane.showMessageDialog(about, "Could not open your browser. Visit " + PROJECT,
+                JOptionPane.showMessageDialog(about, "Could not open your browser. Visit " + project,
                         "Link Manager", JOptionPane.ERROR_MESSAGE);
             }
         });

@@ -1,0 +1,36 @@
+<launch4jConfig>
+  <dontWrapJar>true</dontWrapJar>
+  <headerType>gui</headerType>
+  <outfile>LinkManager.exe</outfile>
+  <errTitle>Link Manager</errTitle>
+  <chdir>.</chdir>
+  <icon>LinkManager.ico</icon>
+  <manifest>launcher.manifest</manifest>
+  <classPath>
+    <mainClass>linkmanager.LinkManagerApp</mainClass>
+    <cp>app/link-manager.jar</cp>
+  </classPath>
+  <jre>
+    <path>runtime</path>
+    <requires64Bit>false</requires64Bit>
+    <opt>-Dlinkmanager.portable=true</opt>
+  </jre>
+  <messages>
+    <startupErr>Link Manager could not start. Extract the complete ZIP to a writable folder.</startupErr>
+    <jreNotFoundErr>The bundled Java runtime is missing. Extract the complete Link Manager ZIP again.</jreNotFoundErr>
+    <jreVersionErr>The bundled Java runtime is incompatible. Extract the correct Link Manager ZIP again.</jreVersionErr>
+    <launcherErr>Cannot start bundled Java. Extract the complete Link Manager ZIP again.</launcherErr>
+  </messages>
+  <versionInfo>
+    <fileVersion/>
+    <txtFileVersion/>
+    <fileDescription/>
+    <copyright/>
+    <productVersion/>
+    <txtProductVersion/>
+    <productName/>
+    <companyName/>
+    <internalName/>
+    <originalFilename/>
+  </versionInfo>
+</launch4jConfig>

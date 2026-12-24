@@ -114,14 +114,15 @@ public class LinkManagerApp {
     /**
      * Resolves the program directory independently of the working directory.
      *
-     * @return the absolute launcher override, the JAR's parent, or a sibling
+     * @return the absolute override, the portable root above app/, the JAR's parent, or a sibling
      *         {@code dev-run} directory when running from compiled classes
      * @throws URISyntaxException if the application code location is not a valid URI
      * @throws IllegalArgumentException if the launcher override is relative
      */
     private static Path programDirectory() throws URISyntaxException, IOException {
         String configuredDirectory = System.getProperty("linkmanager.programDir");
-        if (configuredDirectory != null) {
+        boolean portable = Boolean.getBoolean("linkmanager.portable");
+        if (!portable && configuredDirectory != null) {
             Path directory = Paths.get(configuredDirectory);
             if (!directory.isAbsolute()) {
                 throw new IllegalArgumentException("linkmanager.programDir must be an absolute path.");
@@ -131,9 +132,37 @@ public class LinkManagerApp {
 
         Path codeLocation = Paths.get(LinkManagerApp.class.getProtectionDomain()
                 .getCodeSource().getLocation().toURI());
+        // Java 8 can lose Unicode characters in native command-line arguments.
+        // Resolve the portable root from the loaded JAR instead of passing its path.
+        if (portable) {
+            Path app = codeLocation.getParent();
+            if (Files.isDirectory(codeLocation) || app == null || app.getFileName() == null
+                    || !"app".equalsIgnoreCase(app.getFileName().toString())) {
+                throw new IOException("Extract the complete Link Manager ZIP before starting the application.");
+            }
+            Path root = app.getParent();
+            verifyPortableRuntime(root, Paths.get(System.getProperty("java.home")));
+            return root;
+        }
         // Maven and VS Code launch compiled classes from target/classes.
         return Files.isDirectory(codeLocation)
                 ? Files.createDirectories(codeLocation.resolveSibling("dev-run"))
                 : codeLocation.getParent();
+    }
+
+    /** Reject system Java and incomplete packages before startup can create portable files. */
+    static void verifyPortableRuntime(Path root, Path javaHome) throws IOException {
+        Path runtime = root.resolve("runtime");
+        if (!Files.isDirectory(runtime) || !Files.isSameFile(runtime, javaHome)) {
+            throw new IOException("Link Manager requires its bundled Java runtime. "
+                    + "Extract the complete ZIP to a folder with a simple path, such as C:\\LinkManager.");
+        }
+        try {
+            ClassLoader loader = LinkManagerApp.class.getClassLoader();
+            Class.forName("com.sun.jna.Native", false, loader);
+            Class.forName("org.sqlite.JDBC", false, loader);
+        } catch (ClassNotFoundException | LinkageError missing) {
+            throw new IOException("A required library is missing or damaged. Extract the complete Link Manager ZIP.", missing);
+        }
     }
 }

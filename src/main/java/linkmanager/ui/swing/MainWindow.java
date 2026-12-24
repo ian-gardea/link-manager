@@ -108,6 +108,7 @@ public final class MainWindow extends JFrame {
             linkmanager.application.port.TargetLauncher platform, WindowLayout initial, WindowLayout.Writer writer,
             Diagnostics log) {
         super("Link Manager");
+        setIconImages(ApplicationIcons.WINDOWS);
         this.log = log;
         layoutWriter = writer;
         layout = savedLayout = initial;

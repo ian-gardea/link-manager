@@ -1,0 +1,29 @@
+Link Manager for Windows
+
+Link Manager is distributed under the GNU General Public License version 3.
+See LICENSE.txt. The following components retain their own license terms.
+
+Java Native Access (JNA) 5.18.1, including jnidispatch
+https://github.com/java-native-access/jna/tree/5.18.1
+This distribution uses the Apache License 2.0 option.
+See licenses/JNA.txt and licenses/Apache-2.0.txt.
+For the bundled native libffi code see licenses/libffi.txt.
+
+Xerial SQLite JDBC 3.49.1.0, including sqlitejdbc
+https://github.com/xerial/sqlite-jdbc/tree/3.49.1.0
+See licenses/Apache-2.0.txt and licenses/Zentus.txt for the original
+driver's copyright, redistribution conditions and disclaimer.
+The SQLite database engine is dedicated to the public domain.
+https://www.sqlite.org/copyright.html
+
+Launch4j 3.50 Windows launcher
+https://launch4j.sourceforge.net/
+See licenses/Launch4j-head.txt for the MIT license for the launcher
+code and licenses/MinGW.txt for the Windows runtime and API terms.
+
+Azul Zulu Community Availability JRE 8.98.0.201 (8u514-b01)
+https://www.azul.com/
+OpenJDK portions are licensed under GPL version 2 with the Classpath
+Exception where indicated. See runtime/LICENSE, runtime/ASSEMBLY_EXCEPTION,
+runtime/THIRD_PARTY_README, runtime/DISCLAIMER and runtime/readme.txt.
+The readme identifies the architecture-specific build and Azul source offer.
