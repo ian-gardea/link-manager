@@ -7,10 +7,12 @@ folders, files, programs and commands. For example, put your project folder,
 issue tracker and editor in a **Work** tab. Select all three and click **Run**
 to open them in the order you see.
 
-**2.0.0-rc.1 is an unpublished test candidate.** Both packages have run on
-a 64-bit Windows development machine. Windows 7 and native 32-bit Windows
-are targets awaiting verification. Public distribution is on hold pending
-[runtime licensing and compatibility checks](docs/PHASE_13_PACKAGING.md).
+**2.0.0-rc.1 is an unpublished test candidate.** Testing is limited to one
+Windows 11 Home x64 workstation. The x64 package ran natively and the x86
+package ran under WoW64. Other Windows versions, native 32-bit Windows and
+clean systems without Java remain unverified. Startup or Windows integration
+may differ on those systems. See the [compatibility matrix](docs/COMPATIBILITY_MATRIX.md)
+and [distribution review](docs/PHASE_14_DISTRIBUTION.md).
 
 ## Start with a local build
 

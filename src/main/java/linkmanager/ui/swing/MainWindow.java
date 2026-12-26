@@ -490,6 +490,7 @@ public final class MainWindow extends JFrame {
             });
             linkLists.add(links);
             JScrollPane linkPane = new JScrollPane(links);
+            PaneFocus.install(linkPane, links);
             LinkHeader header = new LinkHeader(links, mode -> {
                 if (switching || tabs.getSelectedComponent() != linkPane) return;
                 resetSelectionCycle();

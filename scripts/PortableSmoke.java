@@ -59,8 +59,80 @@ public final class PortableSmoke {
         });
     }
 
+    private static void checkTab(JFrame frame, String expected) throws Exception {
+        await("tab " + expected, () -> expected.equals(find(frame, JTabbedPane.class).getTitleAt(0))
+                ? Boolean.TRUE : null);
+    }
+
+    /** Exercise real menu actions without sending global keystrokes to the desktop. */
+    private static void menu(JFrame frame, int menu, int item, String label) {
+        EventQueue.invokeLater(() -> {
+            JMenuItem action = frame.getJMenuBar().getMenu(menu).getItem(item);
+            if (!action.isEnabled() || !action.getText().startsWith(label)) {
+                throw new AssertionError("Expected enabled " + label);
+            }
+            action.doClick();
+        });
+    }
+
+    private static void history(JFrame frame) throws Exception {
+        EventQueue.invokeLater(() -> {
+            frame.getJMenuBar().getMenu(2).getItem(0).doClick();
+            find(frame, JTabbedPane.class).getActionMap().get("editSelected").actionPerformed(null);
+        });
+        JOptionPane rename = prompt("Rename Tab");
+        EventQueue.invokeAndWait(() -> {
+            rename.setInputValue("Saved café");
+            rename.setValue(JOptionPane.OK_OPTION);
+        });
+        checkTab(frame, "Saved café");
+        String[] labels = {"New", "Open", "", "Save", "", "Exit"};
+        for (int item : new int[]{0, 1, 3, 5}) {
+            menu(frame, 0, item, labels[item]);
+            choose("Save changes", "Cancel");
+            checkTab(frame, "Saved café");
+        }
+        menu(frame, 1, 0, "Undo \"");
+        checkTab(frame, "Portable smoke");
+        menu(frame, 1, 1, "Redo \"");
+        checkTab(frame, "Saved café");
+        menu(frame, 0, 3, "Save");
+        choose("Save changes", "Save");
+        await("Save notification", () -> find(frame, JTextArea.class).getText().contains("Session saved.")
+                ? Boolean.TRUE : null);
+        for (int decision : new int[]{JOptionPane.CANCEL_OPTION, JOptionPane.OK_OPTION}) {
+            menu(frame, 1, 2, "Undo All");
+            JOptionPane warning = prompt("Restore the session");
+            EventQueue.invokeAndWait(() -> warning.setValue(decision));
+            checkTab(frame, decision == JOptionPane.OK_OPTION ? "Portable smoke" : "Saved café");
+        }
+        EventQueue.invokeAndWait(() -> {
+            JMenu edit = frame.getJMenuBar().getMenu(1);
+            if (edit.getItem(0).isEnabled() || edit.getItem(1).isEnabled()) {
+                throw new AssertionError("Undo All left history enabled");
+            }
+        });
+        menu(frame, 0, 5, "Exit");
+        choose("Save changes", "Discard");
+    }
+
     private static void exercise(String mode) throws Exception {
         new Thread(() -> LinkManagerApp.main(new String[0]), "portable-startup").start();
+        if (mode.equals("cancel")) {
+            choose("No default session", "Cancel");
+            return;
+        }
+        if (mode.equals("unavailable")) {
+            JOptionPane pane = prompt("custom trial.xml");
+            EventQueue.invokeAndWait(() -> {
+                java.util.List<?> options = java.util.Arrays.asList(pane.getOptions());
+                if (!options.contains("Open Existing File") || !options.contains("Cancel"))
+                    throw new AssertionError("Missing fallback actions");
+                System.out.println(pane.getMessage());
+                pane.setValue("Cancel");
+            });
+            return;
+        }
         if (mode.equals("missing")) {
             JOptionPane pane = prompt("required library is missing");
             EventQueue.invokeAndWait(() -> pane.setValue(JOptionPane.OK_OPTION));
@@ -78,13 +150,22 @@ public final class PortableSmoke {
         });
         EventQueue.invokeAndWait(() -> {
             JTabbedPane tabs = find(frame, JTabbedPane.class);
-            String expected = create ? "Default" : "Portable smoke";
+            String expected = mode.equals("custom") ? "Custom trial" :
+                    create ? "Default" : mode.equals("moved") ? "Saved café" : "Portable smoke";
+            if (mode.equals("moved")) {
+                JMenu view = frame.getJMenuBar().getMenu(2);
+                if (view.getItem(0).isSelected() || !view.getItem(1).isSelected()) {
+                    throw new AssertionError("Column visibility did not survive relocation");
+                }
+            }
             if (!expected.equals(tabs.getTitleAt(0)) || frame.getIconImages().size() != 7) {
                 throw new AssertionError("Unexpected tab or frame icons");
             }
             if (create) EventQueue.invokeLater(() -> tabs.getActionMap().get("editSelected").actionPerformed(null));
         });
-        if (create) {
+        if (mode.equals("history")) {
+            history(frame);
+        } else if (create) {
             JOptionPane rename = prompt("Rename Tab");
             EventQueue.invokeAndWait(() -> {
                 rename.setInputValue("Portable smoke");

@@ -1,0 +1,71 @@
+x86 1 seed exit=0 peakMiB=28 sha256=63570FBAE7C8ED48DF36C311EFA9797B6C7DF2DF15E774FCC596F8E91A60C3F3
+x86 2 cold exit=0 peakMiB=70 cold=1167
+x86 3 cold exit=0 peakMiB=69 cold=1111
+x86 4 cold exit=0 peakMiB=69 cold=1104
+x86 5 cold exit=0 peakMiB=69 cold=1134
+x86 6 cold exit=0 peakMiB=70 cold=1279
+x86 7 5000 exit=0 peakMiB=86 links=5000 sha256=50828b7ac8cb90903d06ef2d6dfa34facb869a44f62d6ab54a7b0ab3c4428bec
+pass=1 open=740.294 switch=9.769 progress=11.093 pending=8.198 sort=14.083 editUndo=13.621 capture=2110.716 save=181.365 heapMiB=20 verified
+
+x86 8 5000 exit=0 peakMiB=86 links=5000 sha256=5cc17bcd6346d4b20572081608cc5ea5a52c427c15facc73d4b7457819496dbe
+pass=1 open=759.496 switch=7.529 progress=9.591 pending=8.304 sort=11.341 editUndo=11.897 capture=2114.162 save=177.499 heapMiB=21 verified
+
+x86 9 5000 exit=0 peakMiB=86 links=5000 sha256=7840c95bb0a71392a38b3c612e57b6a5c64c8f86945923af03e1f8a88098a245
+pass=1 open=694.693 switch=7.219 progress=8.509 pending=7.999 sort=13.231 editUndo=12.376 capture=2110.839 save=193.335 heapMiB=20 verified
+
+x86 10 5000 exit=0 peakMiB=86 links=5000 sha256=dce7bbe2d3914baaadf9dadaa0afe4283be4be36cdadc01ea32e0d2b39036464
+pass=1 open=748.070 switch=7.774 progress=10.890 pending=9.407 sort=14.855 editUndo=13.857 capture=2090.187 save=187.133 heapMiB=21 verified
+
+x86 11 5000 exit=0 peakMiB=85 links=5000 sha256=c0a27f63f06b4b73368273bd708777c8661fadd5711ce889231ed65e9819c5fa
+pass=1 open=796.904 switch=8.209 progress=7.760 pending=8.496 sort=12.623 editUndo=12.255 capture=2080.184 save=203.554 heapMiB=21 verified
+
+x86 12 10000 exit=0 peakMiB=108 links=10000 sha256=7901c913a288128df40b869683fc69e6a296d6325d019624ef8659fad9da55eb
+pass=1 open=814.492 switch=9.979 progress=9.540 pending=7.588 sort=17.957 editUndo=13.688 capture=2203.997 save=315.440 heapMiB=19 verified
+pass=2 open=220.704 switch=13.532 progress=9.731 pending=12.511 sort=11.027 editUndo=11.230 capture=2177.114 save=257.351 heapMiB=21 verified
+
+x86 13 25000 exit=0 peakMiB=179 links=25000 sha256=7f9c91bb0db5be37627363cf6b0818e9fcd1d7dbc476cbe8e992142a87add632
+pass=1 open=1225.725 switch=7.642 progress=8.606 pending=7.497 sort=16.666 editUndo=14.934 capture=2417.006 save=647.051 heapMiB=46 verified
+pass=2 open=346.158 switch=8.422 progress=7.184 pending=7.012 sort=9.547 editUndo=8.309 capture=2414.878 save=618.073 heapMiB=70 verified
+
+x86 14 29800 exit=0 peakMiB=192 links=29800 sha256=1782188eba30ce7f067e03be33568ab7f9e7ba83c44c0276f37bf7b92683a9ef
+pass=1 open=1078.700 switch=9.363 progress=10.441 pending=9.380 sort=16.468 editUndo=18.391 capture=2465.563 save=707.248 heapMiB=66 verified
+pass=2 open=510.831 switch=8.605 progress=8.844 pending=9.674 sort=12.275 editUndo=10.848 capture=2504.298 save=698.364 heapMiB=92 verified
+
+x86 15 50000 exit=0 peakMiB=97 links=50000 sha256=086f9772af62eb7e7503d7b053a871c67aeed17b1f66ebb09d8f0add807a3a7e
+rejected=83.825 rejected=93.262 XML limit verified
+
+x64 1 seed exit=0 peakMiB=41 sha256=82C953894F0DC5118902D1206D90CAD0D2B7054E20FF91F641E0BD5D372E99BE
+x64 2 cold exit=0 peakMiB=160 cold=1306
+x64 3 cold exit=0 peakMiB=186 cold=1266
+x64 4 cold exit=0 peakMiB=187 cold=1299
+x64 5 cold exit=0 peakMiB=190 cold=1225
+x64 6 cold exit=0 peakMiB=188 cold=1243
+x64 7 5000 exit=0 peakMiB=252 links=5000 sha256=593998a3531a34558445ba92c39fadda57f4df2c6a8ac74aef4496fa9049107a
+pass=1 open=862.705 switch=12.763 progress=10.242 pending=7.743 sort=15.444 editUndo=15.518 capture=2111.557 save=136.477 heapMiB=67 verified
+
+x64 8 5000 exit=0 peakMiB=251 links=5000 sha256=8c9c77c4421a46bc7729f4f692db2f2a29079a1db93d92cb35ddd20008c4e194
+pass=1 open=890.941 switch=10.775 progress=10.553 pending=8.194 sort=14.753 editUndo=16.400 capture=2112.528 save=141.928 heapMiB=67 verified
+
+x64 9 5000 exit=0 peakMiB=252 links=5000 sha256=08e321e287ea7a1eaba11c6c78ffe47db82ecfcae590274667acc432cecb25ec
+pass=1 open=867.705 switch=11.920 progress=8.588 pending=7.023 sort=10.779 editUndo=13.327 capture=2115.024 save=150.674 heapMiB=67 verified
+
+x64 10 5000 exit=0 peakMiB=249 links=5000 sha256=4abccd74044365ed749c3a3ca84f786cd12b90b58daa75908f4e89fcbcef0834
+pass=1 open=924.895 switch=9.883 progress=12.594 pending=8.087 sort=11.811 editUndo=11.907 capture=2095.417 save=135.975 heapMiB=67 verified
+
+x64 11 5000 exit=0 peakMiB=251 links=5000 sha256=c4d35177c3511338513cae5085a5fcfdcbdaa29de6d3cc4b878934bd34209b0a
+pass=1 open=864.174 switch=13.087 progress=9.617 pending=6.225 sort=11.204 editUndo=15.997 capture=2118.090 save=139.764 heapMiB=67 verified
+
+x64 12 10000 exit=0 peakMiB=275 links=10000 sha256=32c8c0f0d1935a08a3d038cb604eabda834eb5343efe95d06d162bab17a80ddf
+pass=1 open=925.576 switch=7.962 progress=11.328 pending=7.937 sort=13.670 editUndo=15.990 capture=2124.878 save=206.455 heapMiB=108 verified
+pass=2 open=164.600 switch=9.512 progress=5.739 pending=6.603 sort=7.887 editUndo=7.828 capture=2068.893 save=198.813 heapMiB=127 verified
+
+x64 13 25000 exit=0 peakMiB=632 links=25000 sha256=fd4d3640141c6a18d8565c08b80faec258a543d80e9e46b0cb314f87685e8486
+pass=1 open=971.750 switch=7.854 progress=11.623 pending=12.026 sort=16.142 editUndo=16.354 capture=2279.316 save=433.352 heapMiB=237 verified
+pass=2 open=244.455 switch=16.970 progress=10.396 pending=11.157 sort=9.447 editUndo=13.431 capture=2198.277 save=453.562 heapMiB=228 verified
+
+x64 14 29800 exit=0 peakMiB=690 links=29800 sha256=00a74c81f5c4cc98a5cad48b5c335cd1ec10366005e25806ad13b2554fce3c40
+pass=1 open=1020.295 switch=8.462 progress=10.793 pending=5.843 sort=14.359 editUndo=17.866 capture=2267.089 save=484.338 heapMiB=310 verified
+pass=2 open=263.660 switch=7.338 progress=5.797 pending=7.741 sort=10.084 editUndo=7.856 capture=2197.945 save=471.404 heapMiB=556 verified
+
+x64 15 50000 exit=0 peakMiB=242 links=50000 sha256=9927c7f5bf1f3fa80f7b5af4816c01192ce51a157c96cd798df908687bcf1d41
+rejected=77.572 rejected=40.490 XML limit verified

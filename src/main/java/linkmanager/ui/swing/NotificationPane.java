@@ -18,6 +18,7 @@ final class NotificationPane extends JScrollPane implements OperationEvents {
         messages.getAccessibleContext().setAccessibleName("Notifications");
         setViewportView(messages);
         setBorder(new TitledBorder("Notifications"));
+        PaneFocus.install(this, messages);
     }
 
     /** Reveal the latest entry while retaining earlier messages for scrolling. */

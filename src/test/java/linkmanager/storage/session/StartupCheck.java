@@ -21,6 +21,8 @@ import linkmanager.SessionServices;
 import linkmanager.application.session.SessionManager;
 import linkmanager.application.session.SessionStartup;
 import linkmanager.model.Tab;
+import linkmanager.model.Link;
+import linkmanager.model.Section;
 import linkmanager.platform.windows.SessionDialogs;
 import linkmanager.platform.windows.SessionFileLock;
 import linkmanager.storage.ledger.RecoveryLedger;
@@ -123,7 +125,27 @@ public final class StartupCheck {
 
     /** Create an independent orphan by halting its JVM with the lease held. */
     private static void child(Path program, Path source, String mode, Path target) throws Exception {
-        if ("orphan".equals(mode)) {
+        if ("pending".equals(mode)) {
+            try (SessionManager manager = SessionServices.manager(program)) {
+                manager.open(source);
+                RecoveryLedger ledger = new RecoveryLedger(program);
+                long start = System.nanoTime();
+                manager.editor().commands(0).renameTab("Pending");
+                while (System.nanoTime() - start < TimeUnit.SECONDS.toNanos(10)) {
+                    for (RecoveryLedger.Candidate candidate : ledger.candidates()) {
+                        RecoveryLedger.Image image = ledger.read(candidate);
+                        if (image != null && image.generation.equals(manager.editor().revision().generation)
+                                && manager.editor().tabs().equals(SessionReader.read(new ByteArrayInputStream(image.xml)))) {
+                            long elapsed = System.nanoTime() - start;
+                            assert elapsed <= TimeUnit.SECONDS.toNanos(10);
+                            System.out.println("Verified populated capture in " + TimeUnit.NANOSECONDS.toMillis(elapsed) + " ms");
+                            Runtime.getRuntime().halt(HALT);
+                        }
+                    }
+                    Thread.sleep(50);
+                }
+            }
+        } else if ("orphan".equals(mode)) {
             RecoveryStore recovery = new RecoveryStore(program);
             String generation = UUID.randomUUID().toString();
             try (RecoveryOwner owner = new RecoveryOwner(program);
@@ -395,6 +417,41 @@ public final class StartupCheck {
         System.out.println("Passed exact consumption with independent orphans");
     }
 
+    /** Save a populated session, interrupt a real capture owner, then recover to a new file. */
+    private static void populated(Path program, Path source, Path target) throws Exception {
+        List<Link> rows = Arrays.asList(
+                new Link("p","Zulu","PATH","files\\snow \u2603.txt",Collections.emptyList(),null),
+                new Link("w","Alpha","WEB","https://example.invalid/?a=1&b=2",Collections.emptyList(),null),
+                new Link("a","App","APP","example.exe",Arrays.asList("", "two words"),"Work"));
+        Tab first = new Tab("one","Original",false,"NAME",Arrays.asList(
+                new Section("items","Group",rows), new Section("empty","Empty",Collections.emptyList())));
+        Tab second = new Tab("two","Commands",false,"TYPE",Collections.singletonList(
+                new Section("cmd","Commands",Collections.singletonList(
+                        new Link("c","Echo","CMD","echo sample",Collections.emptyList(),null)))));
+        Files.write(source, SessionWriter.encode(Arrays.asList(first, second)));
+        try (SessionManager manager = SessionServices.manager(program)) {
+            manager.open(source);
+            manager.editor().commands(0).renameTab("Saved");
+            manager.editor().save();
+        }
+        byte[] saved = Files.readAllBytes(source);
+        assert SessionReader.read(new ByteArrayInputStream(saved)).equals(Arrays.asList(first.withName("Saved"), second));
+        halt(program, source, "pending", target);
+        assert Arrays.equals(saved, Files.readAllBytes(source));
+        assert StartupSettings.read(program).equals(source) && Files.notExists(target);
+        Script accept = new Script();
+        accept.responses.add(RECOVER);
+        accept.choices.add(target);
+        run(program, accept, target, "Pending");
+        assert accept.offers == 1 && StartupSettings.read(program).equals(target);
+        assert Arrays.equals(saved, Files.readAllBytes(source));
+        assert SessionReader.read(new ByteArrayInputStream(Files.readAllBytes(target)))
+                .equals(Arrays.asList(first.withName("Pending"), second));
+        run(program, new Script(), target, "Pending");
+        assert new RecoveryLedger(program).candidates().isEmpty();
+        System.out.println("Passed populated save, crash, recovery to a new file and restart");
+    }
+
     /** Dispatch interruption children or run startup scenarios, optionally including hard-link aliases. */
     public static void main(String[] args) throws Exception {
         if (!StartupCheck.class.desiredAssertionStatus()) {
@@ -410,6 +467,7 @@ public final class StartupCheck {
         Path source = Files.write(root.resolve("source.xml"), xml("Original"));
         Path target = root.resolve("selected \u2603.xml");
         try {
+            populated(program, root.resolve("populated.xml"), root.resolve("recovered.xml"));
             selection(program, source, target);
             independent(program, source, target);
             StartupSettings.remember(program, source);

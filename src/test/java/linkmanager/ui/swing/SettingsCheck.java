@@ -90,6 +90,9 @@ public final class SettingsCheck {
                     JComboBox<?> theme = find(pages.getComponentAt(1), JComboBox.class, null);
                     if (!theme.isEnabled()) return false;
                     assert theme.getSelectedItem() == Appearance.Theme.DARK;
+                    java.awt.Color inactive = UIManager.getColor("TabbedPane.unselectedBackground");
+                    assert inactive.equals(UIManager.getColor("window"));
+                    assert pages.getForeground().getGreen() - inactive.getGreen() > 150;
                     assert frame.getJMenuBar().getMenu(1).getFont().getSize() == 16;
                     theme.setSelectedItem(Appearance.Theme.LIGHT);
                     return click("Apply");

@@ -7,6 +7,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.UUID;
 import linkmanager.application.port.SessionStorage;
+import linkmanager.application.session.SessionValidator;
 import linkmanager.model.Link;
 import linkmanager.model.Section;
 import linkmanager.model.Tab;
@@ -96,10 +97,16 @@ public final class LegacySessionV1 implements SessionStorage.Legacy {
     /** Map legacy target text to a typed entry while preserving supported launch details. */
     private static Link convertLink(String name, String type, String target) throws IOException {
         String kind;
-        if ("http".equals(type) && target.matches("(?i)https?://.+")) {
+        // The 1.0 writer classified www hosts and Windows .url files alike as http.
+        // Check web prefixes first so an HTTPS address ending in .url stays a URL.
+        boolean web = target.matches("(?i)(https?://|www\\.).+");
+        boolean shortcut = target.toLowerCase(java.util.Locale.ROOT).endsWith(".url");
+        boolean network = target.startsWith("\\\\") || target.regionMatches(true, 0, "%WINDIR%", 0, 8);
+        if ("http".equals(type) && web) {
             kind = "WEB";
-        } else if (("file".equals(type) && target.matches("[A-Za-z]:[\\\\/].+"))
-                || ("ftp".equals(type) && (target.startsWith("\\\\") || target.startsWith("%WINDIR%")))) {
+        } else if (("file".equals(type) && !network && !web && !target.equalsIgnoreCase("SEPARATOR"))
+                || ("http".equals(type) && shortcut && !network)
+                || ("ftp".equals(type) && network)) {
             kind = "PATH";
         } else if ("cmd".equals(type)) {
             try {
@@ -120,6 +127,12 @@ public final class LegacySessionV1 implements SessionStorage.Legacy {
         } else {
             throw new IOException("Unsupported or conflicting legacy target for " + name + " (" + type + ")");
         }
-        return new Link(id(), name, kind, target, Collections.emptyList(), null);
+        Link link = new Link(id(), name, kind, target, Collections.emptyList(), null);
+        try {
+            SessionValidator.validateTarget(link.target);
+        } catch (IllegalArgumentException invalid) {
+            throw new IOException("Invalid legacy target for " + name + " (" + type + ")", invalid);
+        }
+        return link;
     }
 }

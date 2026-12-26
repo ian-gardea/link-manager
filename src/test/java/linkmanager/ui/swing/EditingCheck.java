@@ -773,6 +773,53 @@ public final class EditingCheck {
         return (System.nanoTime() - start) / 1000000;
     }
 
+    /** Check focus independently of list selection and notification text selection. */
+    private static void paneFocus(MainWindow frame) throws Exception {
+        JComponent[] views = new JComponent[2];
+        SwingUtilities.invokeAndWait(() -> {
+            views[0] = frame.listAt(0);
+            views[1] = child(frame, JTextArea.class);
+        });
+        for (int index : new int[]{0, 1, 0}) {
+            JComponent view = views[index];
+            SwingUtilities.invokeAndWait(() -> view.requestFocusInWindow());
+            boolean[] ready = {false};
+            for (int attempt = 0; attempt < 100 && !ready[0]; attempt++) {
+                Thread.sleep(30);
+                SwingUtilities.invokeAndWait(() -> {
+                    if (!view.isFocusOwner()) return;
+                    for (JComponent item : views) {
+                        JScrollPane pane = (JScrollPane) SwingUtilities.getAncestorOfClass(JScrollPane.class, item);
+                        javax.swing.border.CompoundBorder border = (javax.swing.border.CompoundBorder) pane.getBorder();
+                        if (item == views[1]) {
+                            assert border.getInsideBorder() instanceof javax.swing.border.TitledBorder;
+                        }
+                        javax.swing.border.Border edge = border.getOutsideBorder();
+                        assert (edge instanceof javax.swing.border.LineBorder) == (item == view);
+                        assert edge.getBorderInsets(pane).equals(new java.awt.Insets(2, 2, 2, 2));
+                    }
+                    ready[0] = true;
+                });
+            }
+            assert ready[0] : "Pane focus did not transfer";
+        }
+    }
+
+    /** Save dialogs can return focus to the tab strip, whose Edit menu omits list actions. */
+    private static void prepareListTrial(MainWindow frame) throws Exception {
+        SwingUtilities.invokeAndWait(() -> {
+            ((JTabbedPane) ((JSplitPane) frame.getContentPane()).getTopComponent()).setSelectedIndex(0);
+            frame.listAt(0).requestFocusInWindow();
+        });
+        for (int attempt = 0; attempt < 100; attempt++) {
+            boolean[] ready = {false};
+            SwingUtilities.invokeAndWait(() -> ready[0] = frame.listAt(0).isFocusOwner());
+            if (ready[0]) return;
+            Thread.sleep(50);
+        }
+        throw new AssertionError("Link list did not receive focus before the menu trial");
+    }
+
     /** Include synchronous Swing refresh and painting, excluding human confirmation time. */
     private static void trial(MainWindow frame, SessionEditor e) {
         JTabbedPane tabs = (JTabbedPane) ((JSplitPane) frame.getContentPane()).getTopComponent();
@@ -848,7 +895,9 @@ public final class EditingCheck {
         find(edit, "Select All").doClick(0);
         assert list.getSelectedIndices().length == list.getModel().getSize();
         list.setSelectedIndex(52);
-        find(edit, "Select Links in Section").doClick(0);
+        JMenuItem sectionAction = find(edit, "Select Links in Section");
+        assert sectionAction != null : "Missing section selection, focus owner: " + frame.getFocusOwner();
+        sectionAction.doClick(0);
         assert list.getSelectedIndices().length == 50 && list.getMinSelectionIndex() == 52;
         assert list.getMaxSelectionIndex() == 101;
         find(edit, "Select All").doClick(0);
@@ -955,7 +1004,7 @@ public final class EditingCheck {
     }
 
     /** Find a nested control by type without relying on component order at a fixed depth. */
-    private static <T extends java.awt.Component> T child(java.awt.Container root, Class<T> type) {
+    static <T extends java.awt.Component> T child(java.awt.Container root, Class<T> type) {
         for (java.awt.Component component : root.getComponents()) {
             if (type.isInstance(component)) return type.cast(component);
             if (component instanceof java.awt.Container) {
@@ -967,7 +1016,7 @@ public final class EditingCheck {
     }
 
     /** Authorize Save in the test window and time through insertion of its status text. */
-    private static long confirmedSave(MainWindow frame) throws Exception {
+    static double confirmedSaveMs(MainWindow frame) throws Exception {
         java.util.concurrent.CountDownLatch saved = new java.util.concurrent.CountDownLatch(1);
         long[] times = new long[2];
         SwingUtilities.invokeAndWait(() -> {
@@ -996,7 +1045,8 @@ public final class EditingCheck {
             frame.getJMenuBar().getMenu(0).getItem(3).doClick(0);
         });
         if (!saved.await(10,java.util.concurrent.TimeUnit.SECONDS)) throw new AssertionError("Save timeout");
-        return (times[1] - times[0]) / 1000000;
+        assert times[0] > 0 && times[1] >= times[0];
+        return (times[1] - times[0]) / 1000000.0;
     }
 
     /** Reopen the window to verify persisted layout independently of the original Swing controls. */
@@ -1103,9 +1153,11 @@ public final class EditingCheck {
                     assert bar.getValue() == 0 && area.getText().startsWith("Startup session:");
                     assert area.getText().endsWith("Message 30");
                 });
+                paneFocus(frame[0]);
                 SwingUtilities.invokeAndWait(() -> interaction(frame[0],editor));
                 for (int i = 1; i <= 5; i++) {
                     String title = "Trial " + i;
+                    prepareListTrial(frame[0]);
                     SwingUtilities.invokeAndWait(() -> trial(frame[0],editor));
                     long start = System.nanoTime();
                     SwingUtilities.invokeAndWait(() -> editor.commands(0).renameTab(title));
@@ -1123,7 +1175,7 @@ public final class EditingCheck {
                     }
                     assert found;
                     long capture = elapsed(start);
-                    long save = confirmedSave(frame[0]);
+                    long save = (long) confirmedSaveMs(frame[0]);
                     System.out.println("capture " + capture + " confirmed save " + save);
                     assert !editor.hasPendingChanges();
                 }

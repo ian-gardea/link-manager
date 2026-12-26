@@ -234,9 +234,9 @@ Recognize the observed 1.0 format as an unversioned, case-sensitive Session root
 
 | Observed 1.0 Type | Count in populated sample | Proposed conversion |
 | --- | --- | --- |
-| http | 47 | WEB. Preserve the full HTTP or HTTPS address. |
-| file | 17 | PATH. Preserve the drive-qualified path. |
-| ftp | 12 | PATH for UNC paths. The 1.0 classifier also routes a leading %WINDIR% here. Preserve that token and resolve it against the Windows directory at PATH dispatch. The 1.0 launch branch handles UNC and %WINDIR% paths. |
+| http | 47 | WEB for HTTP(S) and www-prefixed hosts. Preserve the text. A local Internet shortcut ending in .url maps to PATH. Check web prefixes first. |
+| file | 17 | PATH. Preserve drive-qualified and relative file paths. |
+| ftp | 12 | PATH for UNC paths or a leading %WINDIR% in any case. Preserve the token and resolve it at PATH dispatch. |
 | cmd | 8 | CMD. Perform one UTF-8 form decode, then recognize the COMMAND: marker case-insensitively. Remove the marker and at most one separator space. Accept the older no-space fixture form. Preserve the resulting command body and arguments. Diagnose malformed encodings. Verify quoted arguments and launch behavior with a harmless surrogate. |
 | sep | 8 | Section. The observed separator names are decorative underscore strings. Use a generated Section N label for decorative separators and preserve meaningful labels when present. Preserve separator order and boundaries. |
 

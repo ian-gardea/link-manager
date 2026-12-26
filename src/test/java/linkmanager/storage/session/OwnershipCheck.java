@@ -186,7 +186,7 @@ public final class OwnershipCheck {
     }
 
     /** Test startup choices while another owner holds a session. */
-    private static void startup(Path program, Path file, Path other) throws Exception {
+    private static void startup(Path program, Path file, Path alias, Path other) throws Exception {
         Path ini = program.resolve("link-manager.ini");
         Files.deleteIfExists(ini);
         try (SessionManager manager = SessionServices.start(program, new Answers())) {
@@ -221,12 +221,34 @@ public final class OwnershipCheck {
             try (FileChannel writer = FileChannel.open(other, StandardOpenOption.WRITE)) {
                 denied(() -> manager.open(other));
             }
-            manager.open(file.resolveSibling("alias.xml"));
+            manager.open(alias);
             assert !manager.editor().hasPendingChanges();
             denied(() -> Files.readAllBytes(file));
             manager.open(other);
             Files.readAllBytes(file);
             assert StartupSettings.read(program).equals(other);
+        }
+    }
+
+    /** A decision suffix can cross MAX_PATH even when the session and prepared file fit. */
+    private static void longRollbackPath(Path root, Path file) throws Exception {
+        StringBuilder name = new StringBuilder("nested");
+        while (root.toString().length() + name.length() < 170) name.append('x');
+        Path folder = Files.createDirectory(root.resolve(name.toString()));
+        try (SessionFileLock lock = new SessionFileLock(file, false)) {
+            byte[] original = lock.read();
+            byte[] next = DefaultSessionFactory.contents();
+            LegacyRollbackFixture.prepare(folder, lock, original, next);
+            lock.writeVerified(next);
+            new RollbackJournal(folder, lock).reconcile();
+            assert Arrays.equals(original, lock.read());
+            assert Files.notExists(folder.resolve("rollback-" + lock.identity() + ".prepared"));
+            System.out.println("Long rollback path restored and retired");
+        } finally {
+            try (java.nio.file.DirectoryStream<Path> entries = Files.newDirectoryStream(folder)) {
+                for (Path entry : entries) Files.delete(entry);
+            }
+            Files.delete(folder);
         }
     }
 
@@ -243,12 +265,17 @@ public final class OwnershipCheck {
         Path program = Files.createDirectory(root.resolve("portable app"));
         try {
             Path file = Files.write(root.resolve("custom.xml"), DefaultSessionFactory.contents());
-            Path alias = Files.createLink(root.resolve("alias.xml"), file);
+            longRollbackPath(root, file);
+            // exFAT has case aliases but no hard links. Retain the stronger NTFS trials.
+            boolean exfat = "exFAT".equalsIgnoreCase(Files.getFileStore(file).type());
+            Path alias = exfat ? root.resolve("CUSTOM.XML") : Files.createLink(root.resolve("alias.xml"), file);
+            assert Files.isSameFile(file, alias);
+            System.out.println(exfat ? "Case alias only (exFAT)" : "Hard-link and case aliases");
             Path other = Files.write(root.resolve("other.xml"), DefaultSessionFactory.contents());
-            Files.createLink(root.resolve("extra.xml"), file);
+            if (!exfat) Files.createLink(root.resolve("extra.xml"), file);
             processes(program, file, alias, other);
             System.out.println("startup");
-            startup(program, file, other);
+            startup(program, file, alias, other);
             try (SessionStore store = new SessionStore(program, file, false)) {
                 SessionEditor editor = new SessionEditor(store.initialTabs(), store::save);
                 editor.commands(0).renameTab("unsaved");

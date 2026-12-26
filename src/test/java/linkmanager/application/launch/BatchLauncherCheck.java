@@ -124,6 +124,38 @@ public final class BatchLauncherCheck implements TargetLauncher {
         }
     }
 
+    /** Hold one dispatch while filling all 32 waiting slots. No sleeps or native launches. */
+    private void saturation() throws Exception {
+        Link slow = new Link("s", "Slow", new PathTarget("slow"));
+        try (BatchLauncher launcher = new BatchLauncher(this, events::add, Runnable::run)) {
+            launcher.activate("queue");
+            launcher.run(Collections.singletonList(slow));
+            assert entered.await(3, TimeUnit.SECONDS);
+            List<String> expected = new ArrayList<>();
+            expected.add("slow");
+            // This entry must stay excluded even after the original dispatch finishes.
+            launcher.run(Collections.singletonList(slow));
+            for (int i = 1; i < 32; i++) {
+                String name = "queued-" + i;
+                launcher.run(Collections.singletonList(new Link(name, name, new PathTarget(name))));
+                expected.add(name);
+            }
+            Link rejected = new Link("overflow", "Overflow", new PathTarget("overflow"));
+            launcher.run(Arrays.asList(rejected, slow));
+            expect("Launch queue full. Skipped all 2 links.");
+            release.countDown();
+            expect("0 accepted, 0 failed, 1 skipped");
+            for (int i = 1; i < 32; i++) expect("1 accepted, 0 failed, 0 skipped");
+            assert calls.equals(expected) : calls;
+            launcher.run(Collections.singletonList(rejected));
+            expect("1 accepted, 0 failed, 0 skipped");
+            expected.add("overflow");
+            assert calls.equals(expected) : calls;
+        } finally {
+            release.countDown();
+        }
+    }
+
     private void duringCreation(String generation) throws Exception {
         creating = new CountDownLatch(1);
         resume = new CountDownLatch(1);
@@ -147,6 +179,9 @@ public final class BatchLauncherCheck implements TargetLauncher {
 
     /** Run mixed batches with assertions enabled and no external processes. */
     public static void main(String[] args) throws Exception {
+        try (BatchLauncherCheck check = new BatchLauncherCheck()) {
+            check.saturation();
+        }
         for (String generation : new String[]{"new", "open", null, "original"}) {
             try (BatchLauncherCheck check = new BatchLauncherCheck()) {
                 check.duringCreation(generation);

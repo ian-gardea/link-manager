@@ -263,8 +263,17 @@ public final class SessionFileLock implements AutoCloseable {
 
     /** Publish a program-local journal transition without replacing any outstanding record. */
     public void publish(Path from, Path to) throws IOException {
-        check(api.MoveFileExW(new WString(from.toString()), new WString(to.toString()), 8),
+        check(api.MoveFileExW(journalPath(from), journalPath(to), 8),
                 "Publish rollback record " + to);
+    }
+
+    /** A generated decision suffix may exceed the Win32 limit even for a short session name. */
+    private static WString journalPath(Path value) {
+        String path = value.toAbsolutePath().normalize().toString();
+        if (path.length() >= 260 && !path.startsWith("\\\\?\\")) {
+            path = path.startsWith("\\\\") ? "\\\\?\\UNC\\" + path.substring(2) : "\\\\?\\" + path;
+        }
+        return new WString(path);
     }
 
     /** Translate a failed native operation before another call can overwrite its error code. */

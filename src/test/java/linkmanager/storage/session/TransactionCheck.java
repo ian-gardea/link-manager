@@ -155,6 +155,32 @@ public final class TransactionCheck {
         }
     }
 
+    /** Model a lost unflushed suffix during forward write or restoration, retaining the durable marker. */
+    private static void powerLoss(Path root, boolean restoring) throws Exception {
+        Path path = root.resolve("custom.xml");
+        byte[] prior = DefaultSessionFactory.contents();
+        Files.write(path, prior);
+        halt(root, restoring ? "rollback-marked" : "written", false);
+        byte[] proposed = Files.readAllBytes(path);
+        assert proposed[0] == 0;
+        int split = Math.min(prior.length, proposed.length) / 2;
+        byte[] disk = restoring ? proposed.clone() : prior.clone();
+        System.arraycopy(restoring ? prior : proposed, 1, disk, 1, split - 1);
+        disk[0] = 0;
+        assert !Arrays.equals(disk, proposed);
+        Files.write(path, disk);
+        try (SessionStore reopened = new SessionStore(root, path, false)) {
+            assert Arrays.equals(prior, reopened.contents());
+        }
+        assert Arrays.equals(prior, Files.readAllBytes(path));
+        try (Connection db = connect(root); Statement sql = db.createStatement();
+                ResultSet result = sql.executeQuery("SELECT snapshot FROM interrupted")) {
+            assert result.next();
+            assert EDIT.equals(SessionReader.read(new ByteArrayInputStream(result.getBytes(1))).get(0).name);
+            assert !result.next();
+        }
+    }
+
     /** Simulate independently lost metadata, foreign data, corruption and a second portable origin. */
     private static void divergent(Path root) throws Exception {
         Path path = root.resolve("custom.xml");
@@ -329,10 +355,14 @@ public final class TransactionCheck {
         if (!TransactionCheck.class.desiredAssertionStatus()) {
             throw new AssertionError("Run with -ea");
         }
-        if (args.length > 0) {
+        boolean imagesOnly = args.length == 1 && "--power-loss".equals(args[0]);
+        if (args.length > 0 && !imagesOnly) {
             child(Paths.get(args[0]), args[1], Boolean.parseBoolean(args[2]));
             return;
         }
+        isolated("power loss during write", root -> powerLoss(root, false));
+        isolated("power loss during rollback", root -> powerLoss(root, true));
+        if (imagesOnly) return;
         for (String point : new String[]{"stage", "prepared", "before-write", "marked", "body-flush", "short", "written",
                 "flush", "verified", "before-commit"}) {
             isolated("failure " + point, root -> failure(root, point));

@@ -13,6 +13,38 @@ public final class SessionEditingCheck {
 
     private final Verify verify;
 
+    /** Saving and invalid input preserve Redo. A successful branch replaces it. */
+    private void historyBranch() throws Exception {
+        List<Tab> opening = Collections.singletonList(
+                new Tab("tab", "Default", true, "CUSTOM", Collections.emptyList()));
+        List<List<Tab>> writes = new ArrayList<>();
+        SessionEditor editor = new SessionEditor(opening, (tabs, generation, revision) -> writes.add(tabs));
+        editor.commands(0).renameTab("Saved");
+        editor.commands(0).renameTab("Later");
+        editor.undo();
+        editor.save();
+        assert writes.size() == 1 && writes.get(0).get(0).name.equals("Saved");
+        verify.accept(writes.get(0));
+        assert editor.canUndo() && editor.canRedo() && !editor.hasPendingChanges();
+        String preview = editor.redoDescription();
+        try {
+            editor.commands(0).addSection(null, "  ");
+            throw new AssertionError("Accepted an empty section name");
+        } catch (IllegalArgumentException expected) {
+            assert preview != null && preview.equals(editor.redoDescription());
+        }
+        editor.redo();
+        assert editor.tabs().get(0).name.equals("Later") && editor.hasPendingChanges();
+        editor.undo();
+        assert !editor.hasPendingChanges();
+        editor.commands(0).renameTab("Branch");
+        assert !editor.canRedo() && editor.redoDescription() == null;
+        editor.undoAll();
+        assert editor.tabs().equals(opening) && editor.hasPendingChanges();
+        assert !editor.canUndo() && !editor.canRedo();
+        assert writes.size() == 1 && writes.get(0).get(0).name.equals("Saved");
+    }
+
     private SessionEditingCheck(Verify verify) {
         this.verify = verify;
     }
@@ -21,6 +53,7 @@ public final class SessionEditingCheck {
     public static void run(Verify verify, List<Link> batch) throws Exception {
         SessionEditingCheck suite = new SessionEditingCheck(verify);
         suite.anonymousEntries();
+        suite.historyBranch();
         suite.exercise(batch);
     }
 

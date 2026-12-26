@@ -24,8 +24,12 @@ public final class AppearanceStyle {
         } catch (ReflectiveOperationException | UnsupportedLookAndFeelException failure) {
             throw new IllegalStateException("Could not load the selected application theme.", failure);
         }
-        if (value.points == 0) return;
         UIDefaults defaults = UIManager.getLookAndFeelDefaults();
+        if (value.theme == Appearance.Theme.DARK) {
+            // Metal otherwise pairs the light tab text with the muted gray shadow.
+            defaults.put("TabbedPane.unselectedBackground", MetalLookAndFeel.getWindowBackground());
+        }
+        if (value.points == 0) return;
         for (Object key : defaults.keySet().toArray()) {
             if (!key.toString().endsWith(".font")) continue;
             Font font = defaults.getFont(key);

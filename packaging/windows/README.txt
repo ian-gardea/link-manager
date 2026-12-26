@@ -7,9 +7,10 @@ See Help > About for the version and CHANGELOG.txt for recent changes.
 Start Link Manager
 ------------------
 
-1. Choose x64 for 64-bit Windows or x86 for 32-bit Windows. Both versions
-   have been tried on a 64-bit Windows host. Windows 7 and native 32-bit
-   Windows still need separate testing.
+1. Use x64 on the tested Windows 11 Home x64 workstation. The x86 package
+   also ran there under WoW64. Other Windows versions, native 32-bit Windows
+   and clean machines without Java have not been verified. Startup, file
+   dialogs and opening links may behave differently on other systems.
 2. Extract the entire ZIP into a new folder you can write to. Use a short
    path with basic Latin letters and digits. Some other characters can
    prevent the bundled Java 8 runtime from starting.

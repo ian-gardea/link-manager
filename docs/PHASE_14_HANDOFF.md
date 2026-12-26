@@ -1,10 +1,21 @@
 # Phase 14 — Regression and release acceptance handoff
 
-**Start local regression with 2.0.0-rc.1, build 4176f8a2b9. Hold publication.**
-The two ZIPs passed development-host checks. No release gate has received
+**Use [Phase 14B build 042f993ad1](PHASE_14_BUILD.md) for local regression. Hold publication.**
+The original Phase 13 handoff below records the earlier candidate and open trials.
+The two ZIPs have mixed development-host results. No release gate has received
 final acceptance. Use disposable sessions and keep the original ZIPs intact.
 
-## Identify the candidate
+## 14J to 14K
+
+Continue on the owner's Windows 11 workstation. See the [14J decision](PHASE_14J_REVIEW.md)
+and [workstation evidence](COMPATIBILITY_MATRIX.md).
+Use a fresh candidate for [14K retests](DEFECT_REGISTER.md). Verify F01
+conversion, G01 rollback, I01 focus and I02 contrast against both packages.
+Repeat E01 after Save. Keep D01 visible even when testing in an ASCII path.
+Keep D02 on the publication checklist. Record local readiness and outstanding
+release gates separately in 14L.
+
+## Identify the historical Phase 13 candidate
 
 Use `target/releases/2.0.0-rc.1-4176f8a2b9/` and compare the selected ZIP's
 SHA-256 with the [13I archive record](PHASE_13_PACKAGING.md#13i--package-integrity-and-preliminary-smoke-tests).

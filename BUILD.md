@@ -46,8 +46,10 @@ archives, pass the directory containing the original ZIPs, for example
 .\scripts\Build-Release.ps1 -Offline -RuntimeDirectory target\phase13a
 ```
 
-The offline build with cached inputs has been exercised locally. A first
-online build on a clean machine still needs verification.
+For a fresh dependency cache, set `$env:MAVEN_USER_HOME` to an empty
+directory before invoking the wrapper and pass a separate empty directory
+to `-Repository` on the first build. Keep both paths for the offline run.
+Use a clean checkout so the runtime and Launch4j caches also start empty.
 
 ## Verify the result
 
@@ -72,6 +74,13 @@ in **Help > About**, press **F1**, create a test session, save a link and
 reopen it. Keep test sessions and logs out of staged folders.
 
 ## Diagnose a failed build
+
+- If Maven Central fails with a PKIX certificate path error on an older
+  Java 8 JDK, use the Windows trust store in a new PowerShell session
+  with no existing Maven options. Set
+  `$env:MAVEN_OPTS='-Djavax.net.ssl.trustStoreType=Windows-ROOT -Djavax.net.ssl.trustStore=NONE'`
+  and retry in that session. Close the session afterwards. This keeps
+  certificate verification enabled and leaves the JDK trust store unchanged.
 
 - For compilation alone, run `.\mvnw.cmd package`. To exercise the full
   standalone suite without packaging Windows binaries, run
@@ -114,6 +123,20 @@ reopening, Help and Settings. Check the printed folder for per-test logs.
 The extracted folders contain test data after the run. Keep them out of
 release packages. Test the actual EXE separately as described in
 [Phase 13I](docs/PHASE_13_PACKAGING.md#13i--package-integrity-and-preliminary-smoke-tests).
+
+## Test runtime paths
+
+From PowerShell 7 on Windows, use a trusted build verified against the
+independent build record. Replace the directory when the candidate changes.
+
+```powershell
+.\scripts\Test-RuntimePaths.ps1 -ReleaseDirectory target\releases\2.0.0-rc.1-042f993ad1
+```
+
+The script extracts a fresh package for each path and checks java.home,
+version and bitness even on exit zero. Inspect results.csv in the printed
+target directory. RC1 fails both 東京 checks on the code page 1252 host.
+Repeat the [native trials](docs/COMPATIBILITY_MATRIX.md) separately.
 
 ## Before distribution
 
